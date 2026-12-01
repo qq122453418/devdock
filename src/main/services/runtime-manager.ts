@@ -39,10 +39,11 @@ export function setRemoteCatalog(kind: ServiceKind, items: CatalogItem[]): void 
   setCatalogCache(kind, items)
 }
 
-/** PHP Windows 包的编译器标签随大版本变化：7.x 用 vc15（7.0 及更早 vc14），8.0–8.3 用 vs16，8.4+ 用 vs17 */
+/** PHP Windows 包的编译器标签随大版本变化：7.x 用 vc15（7.0 及更早 vc14），8.0–8.3 用 vs16，8.4–8.5 用 vs17，8.6 起用 vs18 */
 function phpBuildTag(version: string): string {
   const [major, minor] = version.split('.').map((part) => Number(part) || 0)
-  if (major > 8 || (major === 8 && minor >= 4)) return 'vs17'
+  if (major > 8 || (major === 8 && minor >= 6)) return 'vs18'
+  if (major === 8 && minor >= 4) return 'vs17'
   if (major === 8) return 'vs16'
   if (major === 7) return minor >= 1 ? 'vc15' : 'vc14'
   return 'vc14'
@@ -67,7 +68,7 @@ function derivedUrls(kind: ServiceKind, version: string): string[] {
     ]
   }
   const build = phpBuildTag(version)
-  const candidates = [build, ...['vs17', 'vs16', 'vc15', 'vc14'].filter((tag) => tag !== build)].slice(0, 3)
+  const candidates = [build, ...['vs18', 'vs17', 'vs16', 'vc15', 'vc14'].filter((tag) => tag !== build)].slice(0, 3)
   return candidates.map(
     (tag) => `https://downloads.php.net/~windows/releases/php-${version}-nts-Win32-${tag}-x64.zip`
   )

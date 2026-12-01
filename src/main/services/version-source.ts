@@ -93,7 +93,7 @@ interface PhpRelease {
 async function fetchPhp(): Promise<CatalogItem[]> {
   const raw = await fetchText(SOURCES.php)
   const data = JSON.parse(raw) as Record<string, PhpRelease>
-  const buildKeys = ['nts-vs17-x64', 'nts-vs16-x64', 'nts-vc15-x64', 'nts-vc14-x64']
+  const buildKeys = ['nts-vs18-x64', 'nts-vs17-x64', 'nts-vs16-x64', 'nts-vc15-x64', 'nts-vc14-x64']
   const items: CatalogItem[] = []
   for (const branch of Object.values(data)) {
     const version = typeof branch.version === 'string' ? branch.version : ''
