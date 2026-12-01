@@ -193,29 +193,41 @@ async function api(pathname, init = {}) {
 }
 
 try {
+  let release = null
   let response = await api(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
-  let release
   if (response.ok) {
-    const found = await response.json()
-    response = await api(`/repos/${repo}/releases/${found.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: `DevDock ${tag}`, body, prerelease: false })
-    })
-    if (!response.ok) throw new Error(`更新 Release 失败：${response.status} ${await response.text()}`)
-    release = await response.json()
-  } else {
+    // Gitee 在 Release 不存在时可能返回 200 + null，而不是 404
+    const found = await response.json().catch(() => null)
+    if (found && found.id) {
+      response = await api(`/repos/${repo}/releases/${found.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `DevDock ${tag}`, body, prerelease: false })
+      })
+      if (!response.ok) throw new Error(`更新 Release 失败：${response.status} ${await response.text()}`)
+      release = await response.json()
+    }
+  }
+  if (!release) {
     response = await api(`/repos/${repo}/releases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tag_name: tag, name: `DevDock ${tag}`, body, prerelease: false })
+      body: JSON.stringify({
+        tag_name: tag,
+        name: `DevDock ${tag}`,
+        body,
+        prerelease: false,
+        target_commitish: capture('git', ['rev-parse', 'HEAD']) || 'main'
+      })
     })
     if (!response.ok) throw new Error(`创建 Release 失败：${response.status} ${await response.text()}`)
     release = await response.json()
   }
+  if (!release || !release.id) throw new Error('Gitee 未返回有效的 Release 数据')
 
   const attachments = await api(`/repos/${repo}/releases/${release.id}/attach_files`)
-  const existing = attachments.ok ? await attachments.json() : []
+  const listed = attachments.ok ? await attachments.json().catch(() => []) : []
+  const existing = Array.isArray(listed) ? listed : []
 
   for (const asset of [
     { file: guiZip, name: basename(guiZip) },
