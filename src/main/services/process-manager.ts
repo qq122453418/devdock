@@ -1,6 +1,6 @@
 import { spawn, execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs'
+import { createWriteStream, cpSync, existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs'
 import type { WriteStream } from 'node:fs'
 import { basename, isAbsolute, join, relative } from 'node:path'
 import net from 'node:net'
@@ -651,6 +651,19 @@ class ProcessManager {
   private async ensureMysqlInitialized(version: string): Promise<void> {
     const datadir = mysqlDataDir(version)
     if (existsSync(join(datadir, 'ibdata1'))) return
+    // MySQL 5.6 及更早版本不支持 --initialize-insecure（5.7.6 才引入），
+    // 官方 Windows 包自带一份初始化好的 data 目录，首次启动直接复制
+    if (compareVersions(version, '5.7.0') < 0) {
+      const bundled = join(versionDir('mysql', version), 'data')
+      if (!existsSync(join(bundled, 'ibdata1'))) {
+        throw new Error(`MySQL ${version} 需要安装包自带的 data 目录，请用官方完整 zip 重新安装`)
+      }
+      this.log('mysql', `==== 首次启动 ${version}，复制安装包自带的数据目录 ====`)
+      mkdirSync(datadir, { recursive: true })
+      cpSync(bundled, datadir, { recursive: true })
+      this.log('mysql', '==== 数据目录准备完成，root 密码为空 ====')
+      return
+    }
     this.log('mysql', `==== 首次初始化 ${version} 数据目录，可能需要 1 分钟 ====`)
     mkdirSync(datadir, { recursive: true })
     await execFileP(
