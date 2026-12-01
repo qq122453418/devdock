@@ -159,6 +159,18 @@ function toggleDetail(id: string): void {
   expandedId.value = expandedId.value === id ? '' : id
 }
 
+const filter = ref('')
+const filteredSites = computed(() => {
+  const keyword = filter.value.trim().toLowerCase()
+  const sites = state.value?.sites ?? []
+  if (!keyword) return sites
+  return sites.filter((site) =>
+    [site.name, site.root, site.phpVersion, ...site.domains].some((value) =>
+      value.toLowerCase().includes(keyword)
+    )
+  )
+})
+
 const hostsHint = computed(() => {
   const hosts = state.value?.hosts
   if (!hosts) return ''
@@ -582,6 +594,19 @@ onMounted(async () => {
         </div>
 
         <div v-else class="site-list">
+          <div class="list-toolbar">
+            <input
+              v-model="filter"
+              class="filter-input"
+              type="search"
+              placeholder="筛选：站点名 / 域名 / 目录 / PHP 版本"
+              aria-label="筛选站点"
+            />
+            <span class="muted">
+              {{ filter.trim() ? `${filteredSites.length} / ${state?.sites.length ?? 0} 个站点` : `共 ${state?.sites.length ?? 0} 个站点` }}
+            </span>
+            <button v-if="filter" class="ghost tiny" @click="filter = ''">清除</button>
+          </div>
           <table v-if="state?.sites.length">
             <thead>
               <tr>
@@ -594,7 +619,7 @@ onMounted(async () => {
               </tr>
             </thead>
             <tbody>
-              <template v-for="site in state.sites" :key="site.id">
+              <template v-for="site in filteredSites" :key="site.id">
               <tr>
                 <td class="name-cell">
                   <button
@@ -699,7 +724,8 @@ onMounted(async () => {
               </template>
             </tbody>
           </table>
-          <p v-else class="empty">还没有站点，点右上角「新建站点」添加。</p>
+          <p v-if="state?.sites.length && !filteredSites.length" class="empty">没有匹配的站点。</p>
+          <p v-if="!state?.sites.length" class="empty">还没有站点，点右上角「新建站点」添加。</p>
         </div>
       </div>
 
@@ -849,6 +875,28 @@ onMounted(async () => {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.filter-input {
+  width: min(340px, 100%);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.filter-input:focus {
+  border-color: var(--accent);
 }
 
 .site-list th,
