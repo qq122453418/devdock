@@ -1,0 +1,686 @@
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { basename } from 'node:path'
+import { settingsFile, initDirs } from './paths'
+import { locationBlock } from '../shared/rewrite'
+import { normalizeNotes } from '../shared/notes'
+import { normalizeSyncConfig } from '../shared/sync'
+import { normalizeIndexFiles, normalizeExtraConfig } from '../shared/site'
+import type {
+  AppConfig,
+  AppPreferences,
+  CatalogCache,
+  CatalogItem,
+  MysqlConfig,
+  PhpConfig,
+  RedisConfig,
+  ServiceKind,
+  SiteConfig
+} from '../shared/types'
+
+export interface WindowBounds {
+  width: number
+  height: number
+}
+
+export interface Settings {
+  ports: Record<ServiceKind, number>
+  active: Record<ServiceKind, string>
+  /** 旧版单实例 root 密码，仅用于迁移 */
+  mysqlPassword?: string
+  sites: SiteConfig[]
+  /** PHP 版本 → fastcgi 端口；由分配器维护 */
+  phpPorts: Record<string, number>
+  /** PHP 版本 → 生成参数；未单独配置的版本沿用 config.service.php */
+  phpConfigs: Record<string, PhpConfig>
+  /** MySQL 版本 → 端口；由分配器维护 */
+  mysqlPorts: Record<string, number>
+  /** MySQL 版本 → 生成参数；未单独配置的版本沿用 config.service.mysql */
+  mysqlConfigs: Record<string, MysqlConfig>
+  /** Redis 版本 → 端口；由分配器维护 */
+  redisPorts: Record<string, number>
+  /** Redis 版本 → 生成参数；未单独配置的版本沿用 config.service.redis */
+  redisConfigs: Record<string, RedisConfig>
+  /** MySQL 版本 → root 密码（明文存于 settings.json） */
+  mysqlPasswords: Record<string, string>
+  preferences: AppPreferences
+  config: AppConfig
+  /** 主窗口上次尺寸 */
+  window?: WindowBounds
+  /** 在线版本目录缓存：成功抓取后落盘，重启不必重新获取 */
+  catalogCache: Partial<Record<ServiceKind, CatalogCache>>
+  /** 上次运行过的版本：自启动时按此恢复，缺失表示还没有记录 */
+  lastRunning: Partial<Record<ServiceKind, string[]>>
+}
+
+const DEFAULT_CONFIG: AppConfig = {
+  service: {
+    sslPort: 443,
+    php: {
+      extensions: ['curl', 'fileinfo', 'gd', 'mbstring', 'mysqli', 'openssl', 'pdo_mysql', 'zip', 'intl', 'exif'],
+      timezone: 'Asia/Shanghai',
+      memoryLimit: '512M',
+      uploadMaxFilesize: '128M',
+      postMaxSize: '128M',
+      maxExecutionTime: 300,
+      maxInputTime: 300,
+      opcache: true
+    },
+    nginx: { workerProcesses: 2, clientMaxBodySize: '128m', extraConfig: '' },
+    mysql: {
+      maxConnections: 512,
+      longQueryTime: 2,
+      maxAllowedPacket: '64M',
+      innodbBufferPoolSize: '128M',
+      characterSet: 'utf8mb4',
+      collation: 'utf8mb4_general_ci',
+      sqlMode: 'NO_ENGINE_SUBSTITUTION',
+      slowQueryLog: true
+    },
+    redis: {
+      lan: false,
+      requirepass: '',
+      maxmemory: '0',
+      maxclients: 512
+    }
+  },
+  runtime: {
+    downloadTimeoutSec: 90,
+    downloadMaxAttempts: 300,
+    downloadMaxStalled: 3,
+    queryTimeoutSec: 60,
+    dumpTimeoutMin: 10,
+    maxRows: 500,
+    tablePreviewRows: 100,
+    readyTimeoutSec: { nginx: 20, php: 20, mysql: 60, redis: 10 },
+    stopWaitSec: 10,
+    certDays: 825,
+    logLines: 300,
+    statusPollMs: 2500,
+    logRefreshMs: 2000
+  }
+}
+
+const DEFAULTS: Settings = {
+  ports: { nginx: 80, php: 9000, mysql: 3306, redis: 6379 },
+  active: { nginx: '', php: '', mysql: '', redis: '' },
+  sites: [],
+  phpPorts: {},
+  phpConfigs: {},
+  mysqlPorts: {},
+  mysqlConfigs: {},
+  redisPorts: {},
+  redisConfigs: {},
+  mysqlPasswords: {},
+  preferences: {
+    closeToTray: true,
+    autoStart: false,
+    autoStartServices: { nginx: false, php: false, mysql: false, redis: false },
+    theme: 'dark'
+  },
+  config: DEFAULT_CONFIG,
+  catalogCache: {},
+  lastRunning: {}
+}
+
+let cache: Settings | null = null
+let pendingNotice: string | null = null
+
+/** 取出一次性提示（如 settings 修复），读取后清空，界面只提示一次 */
+export function takeNotice(): string | null {
+  const notice = pendingNotice
+  pendingNotice = null
+  return notice
+}
+
+/** 追加一次性提示（如接管残留服务），下次 getState 时下发给界面 */
+export function setNotice(message: string): void {
+  pendingNotice = pendingNotice ? `${pendingNotice}；${message}` : message
+}
+
+function defaults(): Settings {
+  return {
+    ports: { ...DEFAULTS.ports },
+    active: { ...DEFAULTS.active },
+    sites: [],
+    phpPorts: {},
+    phpConfigs: {},
+    mysqlPorts: {},
+    mysqlConfigs: {},
+    redisPorts: {},
+    redisConfigs: {},
+    mysqlPasswords: {},
+    preferences: {
+      ...DEFAULTS.preferences,
+      autoStartServices: { ...DEFAULTS.preferences.autoStartServices }
+    },
+    config: normalizeConfig(DEFAULT_CONFIG),
+    catalogCache: {},
+    lastRunning: {}
+  }
+}
+
+function normalizeAutoStartServices(raw: unknown): Record<ServiceKind, boolean> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return {
+    nginx: value.nginx === true,
+    php: value.php === true,
+    mysql: value.mysql === true,
+    redis: value.redis === true
+  }
+}
+
+function normalizePhpPorts(raw: unknown): Record<string, number> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, number> = {}
+  for (const [version, port] of Object.entries(value)) {
+    const num = Number(port)
+    if (/^\d+(?:\.\d+){2,3}$/.test(version) && Number.isInteger(num) && num >= 1 && num <= 65535) {
+      map[version] = num
+    }
+  }
+  return map
+}
+
+function normalizePasswords(raw: unknown): Record<string, string> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, string> = {}
+  for (const [version, password] of Object.entries(value)) {
+    if (/^\d+(?:\.\d+){2,3}$/.test(version) && typeof password === 'string') {
+      map[version] = password
+    }
+  }
+  return map
+}
+
+/** 在线目录缓存：只接受合法版本号与正数时间戳，损坏条目直接丢弃 */
+function normalizeCatalogCache(raw: unknown): Partial<Record<ServiceKind, CatalogCache>> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const result: Partial<Record<ServiceKind, CatalogCache>> = {}
+  for (const kind of ['nginx', 'php', 'mysql', 'redis'] as ServiceKind[]) {
+    const entry = value[kind] as { items?: unknown; fetchedAt?: unknown } | undefined
+    if (!entry || !Array.isArray(entry.items)) continue
+    const items: CatalogItem[] = entry.items.flatMap((item) => {
+      const record = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+      const version = typeof record.version === 'string' ? record.version.trim() : ''
+      const sizeMB = Number(record.sizeMB)
+      if (!/^\d+(?:\.\d+){2,3}$/.test(version)) return []
+      return [{ version, sizeMB: Number.isFinite(sizeMB) && sizeMB > 0 ? Math.round(sizeMB) : 0 }]
+    })
+    const fetchedAt = Number(entry.fetchedAt)
+    if (!items.length || !Number.isFinite(fetchedAt) || fetchedAt <= 0) continue
+    result[kind] = { items: items.slice(0, 10), fetchedAt }
+  }
+  return result
+}
+
+/** 上次运行版本记录：保留 3 / 4 段版本号；空数组表示明确停止过 */
+function normalizeLastRunning(raw: unknown): Partial<Record<ServiceKind, string[]>> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const result: Partial<Record<ServiceKind, string[]>> = {}
+  for (const kind of ['nginx', 'php', 'mysql', 'redis'] as ServiceKind[]) {
+    const list = value[kind]
+    if (!Array.isArray(list)) continue
+    const versions = list.filter(
+      (item): item is string => typeof item === 'string' && /^\d+(?:\.\d+){2,3}$/.test(item)
+    )
+    result[kind] = Array.from(new Set(versions)).slice(0, 20)
+  }
+  return result
+}
+
+function normalizeSites(raw: unknown): SiteConfig[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((item, index) => {
+    const value = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+    const port = Number(value.port)
+    // 旧版把伪静态单独存 rewriteContent；升级时并入 extraConfig，避免站点失效
+    const legacy = typeof value.rewriteContent === 'string' ? value.rewriteContent.trim() : ''
+    const extra = normalizeExtraConfig(value.extraConfig)
+    return {
+      id: typeof value.id === 'string' && value.id ? value.id : `site-${index}`,
+      name: typeof value.name === 'string' ? value.name : '',
+      domains: Array.isArray(value.domains)
+        ? value.domains.filter((domain): domain is string => typeof domain === 'string')
+        : [],
+      root: typeof value.root === 'string' ? value.root : '',
+      port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 80,
+      phpVersion: typeof value.phpVersion === 'string' ? value.phpVersion : '',
+      indexFiles: normalizeIndexFiles(value.indexFiles, typeof value.phpVersion === 'string' && value.phpVersion !== ''),
+      extraConfig: extra || (legacy ? locationBlock(legacy) : ''),
+      notes: normalizeNotes(typeof value.notes === 'string' ? value.notes : '').slice(0, 20000),
+      ssl: value.ssl === true,
+      syncConfig: normalizeSyncConfig(value.syncConfig)
+    }
+  })
+}
+
+function pickNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return fallback
+  return Math.min(max, Math.max(min, Math.round(num)))
+}
+
+function pickText(
+  value: unknown,
+  fallback: string,
+  pattern: RegExp,
+  transform?: (text: string) => string
+): string {
+  if (typeof value !== 'string') return fallback
+  const text = value.trim()
+  if (!pattern.test(text)) return fallback
+  return transform ? transform(text) : text
+}
+
+function pickExtensions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [...DEFAULT_CONFIG.service.php.extensions]
+  // 显式传空数组表示一个扩展都不开；只有字段缺失或内容全非法时才回落默认模板
+  if (!value.length) return []
+  const names = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().replace(/^extension\s*=\s*/i, '').replace(/^php_|\.dll$/gi, ''))
+    .filter((item) => /^[A-Za-z0-9_]{1,32}$/.test(item))
+  return names.length ? Array.from(new Set(names)) : [...DEFAULT_CONFIG.service.php.extensions]
+}
+
+/** 归一化单个 PHP 版本的生成参数；也用于 settings.phpConfigs 的每一项 */
+export function normalizePhpConfig(raw: unknown): PhpConfig {
+  const php = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const def = DEFAULT_CONFIG.service.php
+  const size = /^-?\d+[KMG]?$/i
+  return {
+    extensions: pickExtensions(php.extensions),
+    timezone: pickText(php.timezone, def.timezone, /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/),
+    memoryLimit: pickText(php.memoryLimit, def.memoryLimit, size, (text) => text.toUpperCase()),
+    uploadMaxFilesize: pickText(php.uploadMaxFilesize, def.uploadMaxFilesize, size, (text) => text.toUpperCase()),
+    postMaxSize: pickText(php.postMaxSize, def.postMaxSize, size, (text) => text.toUpperCase()),
+    maxExecutionTime: pickNumber(php.maxExecutionTime, def.maxExecutionTime, 0, 86400),
+    maxInputTime: pickNumber(php.maxInputTime, def.maxInputTime, -1, 86400),
+    opcache: typeof php.opcache === 'boolean' ? php.opcache : def.opcache
+  }
+}
+
+function normalizePhpConfigs(raw: unknown): Record<string, PhpConfig> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, PhpConfig> = {}
+  for (const [version, config] of Object.entries(value)) {
+    if (/^\d+\.\d+\.\d+$/.test(version)) map[version] = normalizePhpConfig(config)
+  }
+  return map
+}
+
+/** 归一化单个 MySQL 版本的生成参数；也用于 settings.mysqlConfigs 的每一项 */
+export function normalizeMysqlConfig(raw: unknown): MysqlConfig {
+  const mysql = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const def = DEFAULT_CONFIG.service.mysql
+  const size = /^\d+[KMG]$/i
+  return {
+    maxConnections: pickNumber(mysql.maxConnections, def.maxConnections, 1, 100000),
+    longQueryTime: pickNumber(mysql.longQueryTime, def.longQueryTime, 0, 3600),
+    maxAllowedPacket: pickText(mysql.maxAllowedPacket, def.maxAllowedPacket, size, (text) => text.toUpperCase()),
+    innodbBufferPoolSize: pickText(
+      mysql.innodbBufferPoolSize,
+      def.innodbBufferPoolSize,
+      size,
+      (text) => text.toUpperCase()
+    ),
+    characterSet: pickText(mysql.characterSet, def.characterSet, /^[A-Za-z0-9_]+$/),
+    collation: pickText(mysql.collation, def.collation, /^[A-Za-z0-9_]+$/),
+    sqlMode: pickText(mysql.sqlMode, def.sqlMode, /^[A-Za-z0-9_,\s]*$/, (text) => text.toUpperCase()),
+    slowQueryLog: typeof mysql.slowQueryLog === 'boolean' ? mysql.slowQueryLog : def.slowQueryLog
+  }
+}
+
+function normalizeMysqlConfigs(raw: unknown): Record<string, MysqlConfig> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, MysqlConfig> = {}
+  for (const [version, config] of Object.entries(value)) {
+    if (/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) map[version] = normalizeMysqlConfig(config)
+  }
+  return map
+}
+
+/** 归一化单个 Redis 版本的生成参数；也用于 settings.redisConfigs 的每一项 */
+export function normalizeRedisConfig(raw: unknown): RedisConfig {
+  const redis = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const def = DEFAULT_CONFIG.service.redis
+  return {
+    lan: typeof redis.lan === 'boolean' ? redis.lan : def.lan,
+    // 密码会原样写进配置，限制为可见 ASCII 且不含空白 / 引号，避免配置被破坏
+    requirepass: pickText(redis.requirepass, def.requirepass, /^[\x21-\x7E]{0,128}$/),
+    maxmemory: pickText(redis.maxmemory, def.maxmemory, /^(?:0|\d+[KMGT]?)$/i, (text) => text.toUpperCase()),
+    maxclients: pickNumber(redis.maxclients, def.maxclients, 1, 100000)
+  }
+}
+
+function normalizeRedisConfigs(raw: unknown): Record<string, RedisConfig> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, RedisConfig> = {}
+  for (const [version, config] of Object.entries(value)) {
+    if (/^\d+\.\d+\.\d+$/.test(version)) map[version] = normalizeRedisConfig(config)
+  }
+  return map
+}
+
+/** 把外部传入（settings.json / IPC）的配置补齐并夹到合法范围，非法值回落默认 */
+export function normalizeConfig(raw: unknown): AppConfig {
+  const root = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const service = (root.service && typeof root.service === 'object' ? root.service : {}) as Record<string, unknown>
+  const php = (service.php && typeof service.php === 'object' ? service.php : {}) as Record<string, unknown>
+  const nginx = (service.nginx && typeof service.nginx === 'object' ? service.nginx : {}) as Record<string, unknown>
+  const mysql = (service.mysql && typeof service.mysql === 'object' ? service.mysql : {}) as Record<string, unknown>
+  const redis = (service.redis && typeof service.redis === 'object' ? service.redis : {}) as Record<string, unknown>
+  const runtime = (root.runtime && typeof root.runtime === 'object' ? root.runtime : {}) as Record<string, unknown>
+  const ready = (
+    runtime.readyTimeoutSec && typeof runtime.readyTimeoutSec === 'object' ? runtime.readyTimeoutSec : {}
+  ) as Record<string, unknown>
+  const def = DEFAULT_CONFIG
+  const nginxSize = /^\d+[KM]?$/i
+
+  return {
+    service: {
+      sslPort: pickNumber(service.sslPort, def.service.sslPort, 1, 65535),
+      php: normalizePhpConfig(php),
+      nginx: {
+        workerProcesses: pickNumber(nginx.workerProcesses, def.service.nginx.workerProcesses, 1, 64),
+        clientMaxBodySize: pickText(
+          nginx.clientMaxBodySize,
+          def.service.nginx.clientMaxBodySize,
+          nginxSize,
+          (text) => text.toLowerCase()
+        ),
+        extraConfig: normalizeExtraConfig(nginx.extraConfig, 20000)
+      },
+      mysql: normalizeMysqlConfig(mysql),
+      redis: normalizeRedisConfig(redis)
+    },
+    runtime: {
+      downloadTimeoutSec: pickNumber(runtime.downloadTimeoutSec, def.runtime.downloadTimeoutSec, 5, 3600),
+      downloadMaxAttempts: pickNumber(runtime.downloadMaxAttempts, def.runtime.downloadMaxAttempts, 1, 10000),
+      downloadMaxStalled: pickNumber(runtime.downloadMaxStalled, def.runtime.downloadMaxStalled, 1, 100),
+      queryTimeoutSec: pickNumber(runtime.queryTimeoutSec, def.runtime.queryTimeoutSec, 5, 3600),
+      dumpTimeoutMin: pickNumber(runtime.dumpTimeoutMin, def.runtime.dumpTimeoutMin, 1, 1440),
+      maxRows: pickNumber(runtime.maxRows, def.runtime.maxRows, 10, 10000),
+      tablePreviewRows: pickNumber(runtime.tablePreviewRows, def.runtime.tablePreviewRows, 1, 1000),
+      readyTimeoutSec: {
+        nginx: pickNumber(ready.nginx, def.runtime.readyTimeoutSec.nginx, 5, 600),
+        php: pickNumber(ready.php, def.runtime.readyTimeoutSec.php, 5, 600),
+        mysql: pickNumber(ready.mysql, def.runtime.readyTimeoutSec.mysql, 5, 1800),
+        redis: pickNumber(ready.redis, def.runtime.readyTimeoutSec.redis, 5, 600)
+      },
+      stopWaitSec: pickNumber(runtime.stopWaitSec, def.runtime.stopWaitSec, 1, 120),
+      certDays: pickNumber(runtime.certDays, def.runtime.certDays, 1, 3650),
+      logLines: pickNumber(runtime.logLines, def.runtime.logLines, 50, 5000),
+      statusPollMs: pickNumber(runtime.statusPollMs, def.runtime.statusPollMs, 500, 60000),
+      logRefreshMs: pickNumber(runtime.logRefreshMs, def.runtime.logRefreshMs, 500, 60000)
+    }
+  }
+}
+
+function normalizeWindow(raw: unknown): WindowBounds | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const value = raw as Record<string, unknown>
+  const width = Number(value.width)
+  const height = Number(value.height)
+  if (!Number.isInteger(width) || !Number.isInteger(height)) return undefined
+  return {
+    width: Math.min(10000, Math.max(960, width)),
+    height: Math.min(10000, Math.max(640, height))
+  }
+}
+
+export function getSettings(): Settings {
+  if (cache) return cache
+  initDirs()
+  if (existsSync(settingsFile)) {
+    try {
+      const raw = JSON.parse(readFileSync(settingsFile, 'utf8')) as Partial<Settings>
+      const prefs = (raw.preferences ?? {}) as Partial<AppPreferences>
+      const activeMysql = typeof raw.active?.mysql === 'string' ? raw.active.mysql : ''
+      const mysqlPasswords = normalizePasswords(raw.mysqlPasswords)
+      if (!mysqlPasswords[activeMysql] && typeof raw.mysqlPassword === 'string' && raw.mysqlPassword) {
+        mysqlPasswords[activeMysql] = raw.mysqlPassword
+      }
+      cache = {
+        ports: { ...DEFAULTS.ports, ...raw.ports },
+        active: { ...DEFAULTS.active, ...raw.active },
+        sites: normalizeSites(raw.sites),
+        phpPorts: normalizePhpPorts(raw.phpPorts),
+        phpConfigs: normalizePhpConfigs(raw.phpConfigs),
+        mysqlPorts: normalizePhpPorts(raw.mysqlPorts),
+        mysqlConfigs: normalizeMysqlConfigs(raw.mysqlConfigs),
+        redisPorts: normalizePhpPorts(raw.redisPorts),
+        redisConfigs: normalizeRedisConfigs(raw.redisConfigs),
+        mysqlPasswords,
+        catalogCache: normalizeCatalogCache(raw.catalogCache),
+        lastRunning: normalizeLastRunning(raw.lastRunning),
+        preferences: {
+          closeToTray:
+            typeof prefs.closeToTray === 'boolean' ? prefs.closeToTray : DEFAULTS.preferences.closeToTray,
+          autoStart: typeof prefs.autoStart === 'boolean' ? prefs.autoStart : DEFAULTS.preferences.autoStart,
+          autoStartServices: normalizeAutoStartServices(prefs.autoStartServices),
+          theme: prefs.theme === 'light' ? 'light' : 'dark'
+        },
+        config: normalizeConfig(raw.config),
+        window: normalizeWindow(raw.window)
+      }
+    } catch {
+      cache = defaults()
+      const backup = `${settingsFile}.bad-${Date.now()}`
+      try {
+        renameSync(settingsFile, backup)
+        pendingNotice = `settings.json 解析失败，已恢复默认配置，原文件备份为 ${basename(backup)}`
+      } catch {
+        pendingNotice = 'settings.json 解析失败，已恢复默认配置（原文件未能备份）'
+      }
+      try {
+        persist()
+      } catch {
+        // 写回失败时本次仍使用默认值
+      }
+    }
+  } else {
+    cache = defaults()
+  }
+  return cache
+}
+
+function persist(): void {
+  writeFileSync(settingsFile, JSON.stringify(cache, null, 2), 'utf8')
+}
+
+export function setPort(kind: ServiceKind, port: number): void {
+  getSettings().ports[kind] = port
+  persist()
+}
+
+export function setActive(kind: ServiceKind, version: string): void {
+  getSettings().active[kind] = version
+  persist()
+}
+
+export function setMysqlPassword(version: string, password: string): void {
+  const settings = getSettings()
+  if (password) settings.mysqlPasswords[version] = password
+  else delete settings.mysqlPasswords[version]
+  persist()
+}
+
+export function getMysqlPassword(version: string): string {
+  return getSettings().mysqlPasswords[version] ?? ''
+}
+
+export function setSites(sites: SiteConfig[]): void {
+  getSettings().sites = normalizeSites(sites)
+  persist()
+}
+
+/** 某版本实际生效的 PHP 参数：单独配置优先，否则沿用默认模板 */
+export function getPhpConfig(version: string): PhpConfig {
+  const settings = getSettings()
+  const config = settings.phpConfigs[version] ?? settings.config.service.php
+  return { ...config, extensions: [...config.extensions] }
+}
+
+/** 写入某版本的 PHP 参数；传 null 时删除该版本配置并回落到默认模板 */
+export function setPhpConfig(version: string, config: PhpConfig | null): void {
+  const settings = getSettings()
+  if (config) settings.phpConfigs[version] = normalizePhpConfig(config)
+  else delete settings.phpConfigs[version]
+  persist()
+}
+
+/** 某版本实际生效的 MySQL 参数：单独配置优先，否则沿用默认模板 */
+export function getMysqlConfig(version: string): MysqlConfig {
+  const settings = getSettings()
+  return { ...(settings.mysqlConfigs[version] ?? settings.config.service.mysql) }
+}
+
+/** 写入某版本的 MySQL 参数；传 null 时删除该版本配置并回落到默认模板 */
+export function setMysqlConfig(version: string, config: MysqlConfig | null): void {
+  const settings = getSettings()
+  if (config) settings.mysqlConfigs[version] = normalizeMysqlConfig(config)
+  else delete settings.mysqlConfigs[version]
+  persist()
+}
+
+/** 某版本实际生效的 Redis 参数：单独配置优先，否则沿用默认模板 */
+export function getRedisConfig(version: string): RedisConfig {
+  const settings = getSettings()
+  return { ...(settings.redisConfigs[version] ?? settings.config.service.redis) }
+}
+
+/** 写入某版本的 Redis 参数；传 null 时删除该版本配置并回落到默认模板 */
+export function setRedisConfig(version: string, config: RedisConfig | null): void {
+  const settings = getSettings()
+  if (config) settings.redisConfigs[version] = normalizeRedisConfig(config)
+  else delete settings.redisConfigs[version]
+  persist()
+}
+
+export function getPhpPorts(): Record<string, number> {
+  return getSettings().phpPorts
+}
+
+export function getMysqlPorts(): Record<string, number> {
+  return getSettings().mysqlPorts
+}
+
+/** 保存 MySQL 端口映射；内容不变时不写盘 */
+export function setMysqlPorts(next: Record<string, number>): void {
+  const settings = getSettings()
+  const sanitized = normalizePhpPorts(next)
+  const same =
+    Object.keys(settings.mysqlPorts).length === Object.keys(sanitized).length &&
+    Object.entries(sanitized).every(([version, port]) => settings.mysqlPorts[version] === port)
+  if (same) return
+  settings.mysqlPorts = sanitized
+  persist()
+}
+
+/** 清空 MySQL 端口映射，下次启动 / 生成配置时重新分配 */
+export function clearMysqlPorts(): void {
+  setMysqlPorts({})
+}
+
+export function getRedisPorts(): Record<string, number> {
+  return getSettings().redisPorts
+}
+
+/** 保存 Redis 端口映射；内容不变时不写盘 */
+export function setRedisPorts(next: Record<string, number>): void {
+  const settings = getSettings()
+  const sanitized = normalizePhpPorts(next)
+  const same =
+    Object.keys(settings.redisPorts).length === Object.keys(sanitized).length &&
+    Object.entries(sanitized).every(([version, port]) => settings.redisPorts[version] === port)
+  if (same) return
+  settings.redisPorts = sanitized
+  persist()
+}
+
+/** 清空 Redis 端口映射，下次启动 / 生成配置时重新分配 */
+export function clearRedisPorts(): void {
+  setRedisPorts({})
+}
+
+export function getCatalogCache(): Partial<Record<ServiceKind, CatalogCache>> {
+  return getSettings().catalogCache
+}
+
+export function getLastRunning(): Partial<Record<ServiceKind, string[]>> {
+  return getSettings().lastRunning
+}
+
+/** 保存当前运行版本快照；内容不变时不写盘 */
+export function setLastRunning(next: Partial<Record<ServiceKind, string[]>>): void {
+  const settings = getSettings()
+  const sanitized = normalizeLastRunning(next)
+  if (JSON.stringify(settings.lastRunning) === JSON.stringify(sanitized)) return
+  settings.lastRunning = sanitized
+  persist()
+}
+
+/** 保存某个服务的在线目录；成功抓取后调用，重启后仍可展示 */
+export function setCatalogCache(kind: ServiceKind, items: CatalogItem[]): void {
+  const settings = getSettings()
+  settings.catalogCache[kind] = {
+    items: items.map((item) => ({ version: item.version, sizeMB: item.sizeMB })),
+    fetchedAt: Date.now()
+  }
+  persist()
+}
+
+/** 保存 PHP 端口映射；内容不变时不写盘 */
+export function setPhpPorts(next: Record<string, number>): void {
+  const settings = getSettings()
+  const sanitized = normalizePhpPorts(next)
+  const same =
+    Object.keys(settings.phpPorts).length === Object.keys(sanitized).length &&
+    Object.entries(sanitized).every(([version, port]) => settings.phpPorts[version] === port)
+  if (same) return
+  settings.phpPorts = sanitized
+  persist()
+}
+
+/** 清空 PHP 端口映射，下次启动 / 生成配置时重新分配 */
+export function clearPhpPorts(): void {
+  setPhpPorts({})
+}
+
+export function setPreferences(patch: Partial<AppPreferences>): AppPreferences {
+  const settings = getSettings()
+  settings.preferences = {
+    ...settings.preferences,
+    ...patch,
+    autoStartServices: normalizeAutoStartServices({
+      ...settings.preferences.autoStartServices,
+      ...(patch.autoStartServices ?? {})
+    })
+  }
+  persist()
+  return settings.preferences
+}
+
+/** 读取生效配置（已归一化） */
+export function getConfig(): AppConfig {
+  return getSettings().config
+}
+
+/** 保存配置：归一化后落盘，返回实际生效值 */
+export function setConfig(next: AppConfig): AppConfig {
+  const settings = getSettings()
+  settings.config = normalizeConfig(next)
+  persist()
+  return settings.config
+}
+
+/** 记录主窗口尺寸；无变化时不写盘 */
+export function setWindowBounds(width: number, height: number): void {
+  const settings = getSettings()
+  const next = normalizeWindow({ width, height })
+  if (!next) return
+  if (settings.window && settings.window.width === next.width && settings.window.height === next.height) return
+  settings.window = next
+  persist()
+}

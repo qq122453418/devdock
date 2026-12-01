@@ -1,0 +1,941 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { controlFile, homeDir } from '../main/paths'
+import type { ControlFile, ControlResult } from '../shared/control'
+
+const START_TIMEOUT_MS = 40_000
+const DEFAULT_TIMEOUT_MS = 10 * 60_000
+
+interface ParsedArgs {
+  words: string[]
+  flags: Map<string, string[]>
+  boolean: Set<string>
+}
+
+const BOOLEAN_FLAGS = new Set([
+  'json',
+  'dry-run',
+  'no-start',
+  'wait',
+  'no-wait',
+  'delete-data',
+  'read-only',
+  'ssl',
+  'no-ssl',
+  'help'
+])
+
+function parseArgs(argv: string[]): ParsedArgs {
+  const words: string[] = []
+  const flags = new Map<string, string[]>()
+  const boolean = new Set<string>()
+  let literal = false
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]
+    if (literal) {
+      words.push(arg)
+      continue
+    }
+    if (arg === '--') {
+      literal = true
+      continue
+    }
+    if (!arg.startsWith('--')) {
+      words.push(arg)
+      continue
+    }
+    const body = arg.slice(2)
+    const equals = body.indexOf('=')
+    const key = (equals >= 0 ? body.slice(0, equals) : body).toLowerCase()
+    if (BOOLEAN_FLAGS.has(key)) {
+      boolean.add(key)
+      continue
+    }
+    const value = equals >= 0 ? body.slice(equals + 1) : argv[++index]
+    if (value === undefined) throw new Error(`选项 --${key} 缺少值`)
+    const list = flags.get(key) ?? []
+    list.push(value)
+    flags.set(key, list)
+  }
+  return { words, flags, boolean }
+}
+
+function flag(args: ParsedArgs, key: string): string | undefined {
+  return args.flags.get(key)?.at(-1)
+}
+
+function flagList(args: ParsedArgs, key: string): string[] {
+  const values = args.flags.get(key) ?? []
+  return values.flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean)
+}
+
+function numberFlag(args: ParsedArgs, key: string): number | undefined {
+  const raw = flag(args, key)
+  if (raw === undefined) return undefined
+  const value = Number(raw)
+  if (!Number.isFinite(value)) throw new Error(`选项 --${key} 需要数字`)
+  return value
+}
+
+function readControl(): ControlFile | null {
+  try {
+    return JSON.parse(readFileSync(controlFile, 'utf8')) as ControlFile
+  } catch {
+    return null
+  }
+}
+
+async function healthy(info: ControlFile): Promise<boolean> {
+  try {
+    const response = await fetch(`${info.url}/health`, { signal: AbortSignal.timeout(800) })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+/** 开发期用本地 Electron 拉起，发布后优先用 DevDock.exe */
+function appLauncher(): { exe: string; args: string[] } | null {
+  const configured = process.env.DEVDOCK_EXE?.trim()
+  // SEA 下 __dirname 指向 exe 所在目录；开发期是 out/cli。找不到 package.json 时回退当前目录
+  const roots = [join(__dirname, '..', '..'), process.cwd()]
+  const root = roots.find((dir) => existsSync(join(dir, 'package.json'))) ?? roots[0]
+  if (configured) {
+    if (basename(configured).toLowerCase() === 'electron.exe') {
+      return { exe: configured, args: [root, '--background'] }
+    }
+    return { exe: configured, args: ['--background'] }
+  }
+  const exeDir = dirname(process.execPath)
+  const self = resolve(process.execPath).toLowerCase()
+  for (const sibling of [join(exeDir, 'DevDock.exe'), join(exeDir, '..', 'DevDock.exe')]) {
+    // Windows 不区分大小写：devdock.exe 自身也可能命中 DevDock.exe，先排除
+    if (resolve(sibling).toLowerCase() === self) continue
+    if (existsSync(sibling)) return { exe: sibling, args: ['--background'] }
+  }
+  // 发布目录常见布局：release/cli/devdock.exe + release/DevDock-<version>.exe
+  try {
+    const parent = join(exeDir, '..')
+    const portable = readdirSync(parent).find((name) => /^DevDock-.*\.exe$/i.test(name))
+    if (portable) {
+      const candidate = join(parent, portable)
+      if (resolve(candidate).toLowerCase() !== self) return { exe: candidate, args: ['--background'] }
+    }
+  } catch {
+    // 父目录不可读时继续找开发期 Electron
+  }
+  const electron = join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
+  if (existsSync(electron)) return { exe: electron, args: [root, '--background'] }
+  return null
+}
+
+async function startApp(): Promise<ControlFile> {
+  const launcher = appLauncher()
+  if (!launcher) {
+    throw new Error('找不到 DevDock.exe；请先启动 DevDock，或设置 DEVDOCK_EXE 指向应用')
+  }
+  const child = spawn(launcher.exe, launcher.args, {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, DEVDOCK_HOME: homeDir }
+  })
+  child.unref()
+
+  const deadline = Date.now() + START_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const info = readControl()
+    if (info && (await healthy(info))) return info
+  }
+  throw new Error(`DevDock 启动超时（${START_TIMEOUT_MS / 1000} 秒），请手动打开应用后重试`)
+}
+
+async function connect(noStart: boolean): Promise<ControlFile> {
+  const existing = readControl()
+  if (existing && (await healthy(existing))) return existing
+  if (noStart) {
+    throw new Error('DevDock 未运行（已指定 --no-start，不自动拉起）')
+  }
+  return startApp()
+}
+
+async function rpc(
+  info: ControlFile,
+  method: string,
+  params: Record<string, unknown>,
+  options: { dryRun?: boolean; confirm?: string; wait?: boolean; timeoutSec?: number }
+): Promise<ControlResult> {
+  const timeout = options.timeoutSec ? options.timeoutSec * 1000 : DEFAULT_TIMEOUT_MS
+  const response = await fetch(`${info.url}/rpc`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${info.token}`,
+      'x-devdock-source': 'cli'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: `cli-${Date.now()}`,
+      method,
+      params,
+      options
+    }),
+    signal: AbortSignal.timeout(timeout)
+  })
+  const body = (await response.json().catch(() => null)) as { result?: ControlResult } | null
+  if (body?.result) return body.result
+  return {
+    ok: false,
+    error: { code: 'INTERNAL', message: `控制服务返回 HTTP ${response.status}` }
+  }
+}
+
+interface Request {
+  command: string
+  params: Record<string, unknown>
+}
+
+interface JobSnapshot {
+  id: string
+  command: string
+  status: 'running' | 'succeeded' | 'failed' | 'canceled'
+  progress: { percent?: number; received?: number; total?: number; message?: string }
+  result?: unknown
+  error?: string
+  startedAt: number
+  finishedAt?: number
+}
+
+function isJobData(value: unknown): value is { jobId: string } {
+  return Boolean(value) && typeof value === 'object' && typeof (value as { jobId?: unknown }).jobId === 'string'
+}
+
+function jobProgressLine(job: JobSnapshot): string {
+  const percent = typeof job.progress.percent === 'number' ? ` ${job.progress.percent}%` : ''
+  const message = job.progress.message ? ` ${job.progress.message}` : ''
+  return `${job.command} ${job.status}${percent}${message}`
+}
+
+function reportJobProgress(job: JobSnapshot, state: { last: string }): void {
+  const line = jobProgressLine(job)
+  if (line === state.last) return
+  state.last = line
+  process.stderr.write(`[job] ${line}\n`)
+}
+
+function jobResult(job: JobSnapshot): ControlResult {
+  const finishedAt = job.finishedAt ?? Date.now()
+  const meta = {
+    command: job.command,
+    durationMs: finishedAt - job.startedAt,
+    source: 'cli',
+    at: new Date().toISOString()
+  }
+  if (job.status === 'succeeded') return { ok: true, data: job.result, meta }
+  return {
+    ok: false,
+    error: {
+      code: job.status === 'canceled' ? 'UNAVAILABLE' : 'INTERNAL',
+      message: job.error || (job.status === 'canceled' ? '任务已取消' : '任务失败')
+    },
+    meta
+  }
+}
+
+/** 优先用 SSE 接收进度；失败时回退到轮询 */
+async function waitForJobStream(
+  info: ControlFile,
+  jobId: string,
+  timeoutSec?: number
+): Promise<ControlResult | null> {
+  const timeoutMs = (timeoutSec ?? 30 * 60) * 1000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const state = { last: '' }
+  try {
+    const response = await fetch(`${info.url}/events?jobId=${encodeURIComponent(jobId)}`, {
+      headers: { authorization: `Bearer ${info.token}` },
+      signal: controller.signal
+    })
+    if (!response.ok || !response.body) return null
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return null
+      buffer += decoder.decode(value, { stream: true })
+      let index = buffer.indexOf('\n\n')
+      while (index >= 0) {
+        const block = buffer.slice(0, index)
+        buffer = buffer.slice(index + 2)
+        index = buffer.indexOf('\n\n')
+        const data = block
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trim())
+          .join('\n')
+        if (!data) continue
+        let job: JobSnapshot
+        try {
+          job = JSON.parse(data) as JobSnapshot
+        } catch {
+          continue
+        }
+        if (job.id !== jobId) continue
+        reportJobProgress(job, state)
+        if (job.status !== 'running') {
+          controller.abort()
+          return jobResult(job)
+        }
+      }
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 轮询 job.get，把进度写 stderr，最终返回任务结果信封 */
+async function waitForJob(info: ControlFile, jobId: string, timeoutSec?: number): Promise<ControlResult> {
+  const timeoutMs = (timeoutSec ?? 30 * 60) * 1000
+  const deadline = Date.now() + timeoutMs
+  const state = { last: '' }
+  while (Date.now() < deadline) {
+    const response = await rpc(info, 'job.get', { id: jobId }, {})
+    if (!response.ok) return response
+    const job = response.data as JobSnapshot
+    reportJobProgress(job, state)
+    if (job.status !== 'running') return jobResult(job)
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  return {
+    ok: false,
+    error: { code: 'TIMEOUT', message: `任务超时（${Math.round(timeoutMs / 1000)} 秒），可用 job get 继续查看` },
+    meta: { command: 'job.wait', durationMs: timeoutMs, source: 'cli', at: new Date().toISOString() }
+  }
+}
+
+async function waitForJobAny(info: ControlFile, jobId: string, timeoutSec?: number): Promise<ControlResult> {
+  const streamed = await waitForJobStream(info, jobId, timeoutSec)
+  return streamed ?? waitForJob(info, jobId, timeoutSec)
+}
+
+/** 把本机 stdio MCP 客户端转接到控制服务的 /mcp（每行一条 JSON-RPC） */
+async function runMcpProxy(info: ControlFile, token: string): Promise<number> {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  for await (const line of rl) {
+    const text = line.trim()
+    if (!text) continue
+    let payload: unknown
+    try {
+      payload = JSON.parse(text)
+    } catch {
+      process.stdout.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`
+      )
+      continue
+    }
+    try {
+      const response = await fetch(`${info.url}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+          'x-devdock-source': 'mcp'
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
+      })
+      if (response.status === 202) continue
+      const body = (await response.text()).trim()
+      if (body) process.stdout.write(`${body}\n`)
+      else process.stdout.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: `HTTP ${response.status}` } })}\n`
+      )
+    } catch (error) {
+      process.stdout.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32603, message: error instanceof Error ? error.message : String(error) }
+        })}\n`
+      )
+    }
+  }
+  return 0
+}
+
+/** 解析阶段需要先调一次只读命令时，保留控制服务返回的错误码 */
+class CliError extends Error {
+  code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+function required(value: string | undefined, message: string): string {
+  if (!value) throw new Error(message)
+  return value
+}
+
+function parseJsonArg(value: string | undefined, what: string): Record<string, unknown> {
+  const text = required(value, `缺少 ${what}`)
+  try {
+    const content = text.startsWith('@') ? readFileSync(text.slice(1), 'utf8') : text
+    const parsed = JSON.parse(content) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error()
+    return parsed as Record<string, unknown>
+  } catch {
+    throw new Error(`${what} 不是合法 JSON 对象（可用 @文件路径 读取）`)
+  }
+}
+
+function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<string, unknown> {
+  const domains = flagList(args, 'domain')
+  const next: Record<string, unknown> = base ? { ...base } : {}
+  if (flag(args, 'id')) next.id = flag(args, 'id')
+  if (flag(args, 'name')) next.name = flag(args, 'name')
+  if (domains.length) next.domains = domains
+  if (flag(args, 'root') !== undefined) next.root = flag(args, 'root')
+  const port = numberFlag(args, 'port')
+  if (port !== undefined) next.port = port
+  if (flag(args, 'php') !== undefined) next.phpVersion = flag(args, 'php')
+  if (flag(args, 'index') !== undefined) next.indexFiles = flag(args, 'index')
+  if (flag(args, 'nginx') !== undefined) next.extraConfig = flag(args, 'nginx')
+  if (flag(args, 'notes') !== undefined) next.notes = flag(args, 'notes')
+  if (args.boolean.has('ssl')) next.ssl = true
+  if (args.boolean.has('no-ssl')) next.ssl = false
+  if (next.name === undefined && Array.isArray(next.domains) && next.domains.length) {
+    next.name = next.domains[0]
+  }
+  next.domains = next.domains ?? []
+  next.root = next.root ?? ''
+  next.port = next.port ?? 80
+  next.phpVersion = next.phpVersion ?? ''
+  next.ssl = next.ssl === true
+  return next
+}
+
+function refParams(args: ParsedArgs): Record<string, unknown> {
+  const value = args.words[2] ?? flag(args, 'id') ?? flag(args, 'name') ?? flag(args, 'domain')
+  return { ref: required(value, '缺少站点标识（id / 名称 / 域名）') }
+}
+
+async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Request> {
+  const [group, sub] = args.words
+  const kind = args.words[2] ?? flag(args, 'kind')
+  const version = args.words[3] ?? flag(args, 'version')
+
+  switch (group) {
+    case 'status':
+      return { command: 'system.status', params: {} }
+    case 'doctor':
+      return { command: 'system.doctor', params: {} }
+    case 'commands':
+      return { command: 'system.commands', params: {} }
+    case 'service':
+      switch (sub) {
+        case 'list':
+          return { command: 'service.list', params: {} }
+        case 'status':
+          return { command: 'service.status', params: kind ? { kind } : {} }
+        case 'start':
+        case 'stop':
+        case 'restart':
+          return {
+            command: `service.${sub}`,
+            params: { kind: required(kind, '缺少服务类型（nginx / php / mysql / redis）') }
+          }
+        case 'start-all':
+          return { command: 'service.startAll', params: {} }
+        case 'start-version':
+        case 'stop-version':
+          return {
+            command: sub === 'start-version' ? 'service.startVersion' : 'service.stopVersion',
+            params: {
+              kind: required(kind, '缺少服务类型'),
+              version: required(version, '缺少版本号')
+            }
+          }
+        default:
+          throw new Error('用法：devdock service <list|status|start|stop|restart|start-all|start-version|stop-version>')
+      }
+    case 'version':
+      switch (sub) {
+        case 'list':
+          return { command: 'version.list', params: kind ? { kind } : {} }
+        case 'catalog':
+          return { command: 'version.catalog', params: { kind: required(kind, '缺少服务类型') } }
+        case 'refresh':
+          return { command: 'version.refreshCatalog', params: { kind: required(kind, '缺少服务类型') } }
+        case 'install':
+          return {
+            command: 'version.install',
+            params: {
+              kind: required(kind, '缺少服务类型'),
+              version: required(args.words[3] ?? flag(args, 'version'), '缺少版本号')
+            }
+          }
+        case 'import':
+          return {
+            command: 'version.import',
+            params: {
+              kind: required(kind, '缺少服务类型'),
+              path: required(args.words[3] ?? flag(args, 'path'), '缺少 zip 安装包路径'),
+              version: flag(args, 'version')
+            }
+          }
+        case 'default':
+          return {
+            command: 'version.setDefault',
+            params: { kind: required(kind, '缺少服务类型'), version: required(version, '缺少版本号') }
+          }
+        case 'activate':
+          return {
+            command: 'version.activate',
+            params: { kind: required(kind, '缺少服务类型'), version: required(version, '缺少版本号') }
+          }
+        case 'set-port': {
+          const port = numberFlag(args, 'port') ?? Number(version)
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('缺少合法端口')
+          return {
+            command: 'version.setPort',
+            params: { kind: required(kind, '缺少服务类型'), port }
+          }
+        }
+        case 'remove':
+          return {
+            command: 'version.remove',
+            params: {
+              kind: required(kind, '缺少服务类型'),
+              version: required(version, '缺少版本号'),
+              deleteData: args.boolean.has('delete-data')
+            }
+          }
+        default:
+          throw new Error('用法：devdock version <list|catalog|refresh|default|activate|set-port|remove>')
+      }
+    case 'site':
+      switch (sub) {
+        case 'list':
+          return { command: 'site.list', params: {} }
+        case 'get':
+          return { command: 'site.get', params: refParams(args) }
+        case 'create':
+          return { command: 'site.save', params: { site: siteInput(args) } }
+        case 'update': {
+          const current = await rpc(info, 'site.get', refParams(args), {})
+          if (!current.ok) throw new CliError(current.error.code, current.error.message)
+          const site = current.data as Record<string, unknown>
+          return {
+            command: 'site.save',
+            params: {
+              site: siteInput(args, {
+                id: site.id,
+                name: site.name,
+                domains: site.domains,
+                root: site.root,
+                port: site.port,
+                phpVersion: site.phpVersion,
+                indexFiles: site.indexFiles,
+                extraConfig: site.extraConfig,
+                notes: site.notes,
+                ssl: site.ssl
+              })
+            }
+          }
+        }
+        case 'remove':
+          return { command: 'site.remove', params: refParams(args) }
+        case 'hosts': {
+          const action = args.words[2]
+          if (action === 'apply') return { command: 'site.hostsApply', params: {} }
+          if (action === 'restore') return { command: 'site.hostsRestore', params: {} }
+          if (action === 'preview') return { command: 'site.hostsPreview', params: {} }
+          throw new Error('用法：devdock site hosts <apply|restore|preview>')
+        }
+        case 'sync': {
+          const state = required(args.words[3] ?? flag(args, 'enabled'), '缺少 on / off')
+          if (!['on', 'off', 'true', 'false'].includes(state)) throw new Error('用法：devdock site sync <站点> on|off')
+          return {
+            command: 'site.setSync',
+            params: { ...refParams(args), enabled: state === 'on' || state === 'true' }
+          }
+        }
+        default:
+          throw new Error('用法：devdock site <list|get|create|update|remove|hosts|sync>')
+      }
+    case 'db':
+      switch (sub) {
+        case 'overview':
+          return { command: 'db.overview', params: {} }
+        case 'list':
+          return { command: 'db.list', params: {} }
+        case 'tables':
+          return {
+            command: 'db.tables',
+            params: { database: required(args.words[2] ?? flag(args, 'database'), '缺少数据库名') }
+          }
+        case 'table':
+          return {
+            command: 'db.table',
+            params: {
+              database: required(args.words[2] ?? flag(args, 'database'), '缺少数据库名'),
+              table: required(args.words[3] ?? flag(args, 'table'), '缺少表名'),
+              limit: numberFlag(args, 'lines') ?? numberFlag(args, 'limit')
+            }
+          }
+        case 'query':
+        case 'query-write':
+          return {
+            command: sub === 'query' ? 'db.query' : 'db.queryWrite',
+            params: {
+              sql: required(flag(args, 'sql') ?? args.words.slice(2).join(' '), '缺少 SQL'),
+              database: flag(args, 'database')
+            }
+          }
+        case 'dump': {
+          const databases = flagList(args, 'databases')
+          const positional = args.words.slice(2)
+          return {
+            command: 'db.dump',
+            params: {
+              databases: databases.length ? databases : positional,
+              path: flag(args, 'path')
+            }
+          }
+        }
+        case 'import':
+          return {
+            command: 'db.import',
+            params: {
+              database: required(args.words[2] ?? flag(args, 'database'), '缺少数据库名'),
+              path: required(args.words[3] ?? flag(args, 'path'), '缺少 SQL 文件路径')
+            }
+          }
+        case 'create':
+          return {
+            command: 'db.create',
+            params: { name: required(args.words[2] ?? flag(args, 'name'), '缺少数据库名') }
+          }
+        case 'drop':
+          return {
+            command: 'db.drop',
+            params: { name: required(args.words[2] ?? flag(args, 'name'), '缺少数据库名') }
+          }
+        case 'accounts':
+          return { command: 'db.accounts', params: {} }
+        case 'create-account':
+          return {
+            command: 'db.createAccount',
+            params: {
+              user: required(flag(args, 'user'), '缺少 --user'),
+              host: flag(args, 'host') ?? 'localhost',
+              password: required(flag(args, 'password'), '缺少 --password'),
+              database: flag(args, 'database') ?? '',
+              readOnly: args.boolean.has('read-only')
+            }
+          }
+        case 'drop-account':
+          return {
+            command: 'db.dropAccount',
+            params: {
+              user: required(flag(args, 'user'), '缺少 --user'),
+              host: flag(args, 'host') ?? 'localhost'
+            }
+          }
+        case 'select':
+          return {
+            command: 'db.select',
+            params: { version: required(args.words[2] ?? flag(args, 'version'), '缺少 MySQL 版本号') }
+          }
+        case 'set-root-password':
+          return {
+            command: 'db.setRootPassword',
+            params: {
+              currentPassword: flag(args, 'current-password') ?? '',
+              newPassword: required(flag(args, 'password'), '缺少 --password')
+            }
+          }
+        case 'logs':
+          return { command: 'db.logs', params: {} }
+        default:
+          throw new Error('用法：devdock db <overview|list|tables|table|query|query-write|dump|import|create|drop|accounts|logs>')
+      }
+    case 'job':
+      switch (sub) {
+        case 'list':
+          return { command: 'job.list', params: {} }
+        case 'get':
+          return {
+            command: 'job.get',
+            params: { id: required(args.words[2] ?? flag(args, 'id'), '缺少 jobId') }
+          }
+        case 'cancel':
+          return {
+            command: 'job.cancel',
+            params: { id: required(args.words[2] ?? flag(args, 'id'), '缺少 jobId') }
+          }
+        default:
+          throw new Error('用法：devdock job <list|get|cancel> [jobId]')
+      }
+    case 'log':
+      if (sub !== 'read') throw new Error('用法：devdock log read <nginx|php|mysql|redis> [--lines 200]')
+      return {
+        command: 'log.read',
+        params: {
+          kind: required(args.words[2] ?? flag(args, 'kind'), '缺少服务类型'),
+          lines: numberFlag(args, 'lines')
+        }
+      }
+    case 'config':
+      if (sub === 'set') {
+        return {
+          command: 'config.set',
+          params: { config: parseJsonArg(flag(args, 'config'), '--config') }
+        }
+      }
+      return { command: 'config.get', params: {} }
+    case 'env': {
+      const action = sub ?? 'status'
+      if (action === 'status') return { command: 'env.status', params: {} }
+      if (action === 'enable' || action === 'disable') {
+        return {
+          command: action === 'enable' ? 'env.enable' : 'env.disable',
+          params: { kind: required(args.words[2] ?? flag(args, 'kind'), '缺少命令类型（php / mysql）') }
+        }
+      }
+      throw new Error('用法：devdock env <status|enable|disable> [php|mysql]')
+    }
+    default:
+      throw new Error(`未知命令：${group ?? ''}；运行 devdock --help 查看用法`)
+  }
+}
+
+function formatStatus(data: unknown): string {
+  const state = data as {
+    homeDir?: string
+    services?: Array<{ kind: string; running: boolean; version: string; port: number; pid?: number }>
+  }
+  const lines = [state.homeDir ? `环境目录：${state.homeDir}` : '']
+  for (const item of state.services ?? []) {
+    lines.push(
+      `${item.kind.padEnd(6)} ${(item.version || '未安装').padEnd(10)} ${String(item.port).padEnd(6)} ${
+        item.running ? `运行中${item.pid ? ` PID ${item.pid}` : ''}` : '未启动'
+      }`
+    )
+  }
+  return lines.filter(Boolean).join('\n')
+}
+
+function formatResult(request: Request, data: unknown): string {
+  if (request.command === 'system.status' || request.command === 'service.list') return formatStatus(data)
+  if (request.command === 'service.status') {
+    return Array.isArray(data)
+      ? formatStatus({ services: data as never[] })
+      : formatStatus({ services: [data as never] })
+  }
+  if (request.command === 'log.read') return (data as { text: string }).text
+  if (request.command === 'system.doctor') {
+    const result = data as { ok: boolean; checks: Array<{ label: string; ok: boolean; detail: string }> }
+    return result.checks
+      .map((check) => `${check.ok ? '[ok]' : '[!!]'} ${check.label}：${check.detail}`)
+      .join('\n')
+  }
+  if (request.command === 'version.list') {
+    const result = data as {
+      active: Record<string, string>
+      installed: Record<string, string[]>
+    }
+    return Object.keys(result.installed)
+      .map((kind) => {
+        const versions = result.installed[kind].map((version) =>
+          version === result.active[kind] ? `${version}（默认）` : version
+        )
+        return `${kind.padEnd(6)} ${versions.length ? versions.join('，') : '未安装'}`
+      })
+      .join('\n')
+  }
+  if (request.command === 'site.list') {
+    const result = data as {
+      sites: Array<{ name: string; domains: string[]; port: number; phpVersion: string }>
+    }
+    if (!result.sites.length) return '还没有站点'
+    return result.sites
+      .map(
+        (site) =>
+          `${site.name}  ${site.domains.join(', ')}  :${site.port}  ${site.phpVersion || '静态'}`
+      )
+      .join('\n')
+  }
+  if (request.command === 'db.list') {
+    const databases = (data as { databases: string[] }).databases
+    return databases.length ? databases.join('\n') : '没有数据库'
+  }
+  if (request.command === 'db.accounts') {
+    const accounts = data as Array<{ user: string; host: string }>
+    return accounts.map((item) => `${item.user}@${item.host}`).join('\n') || '没有账号'
+  }
+  return JSON.stringify(data, null, 2)
+}
+
+const HELP = `DevDock 命令行（与界面共用命令内核）
+
+用法：devdock <命令> [参数] [选项]
+
+  status                          查看服务状态
+  doctor                          环境自检
+  commands                        命令清单与参数 Schema
+  service list|status|start|stop|restart|start-all
+  service start-version <kind> <version>
+  version list|catalog|refresh [kind]
+  version install <kind> <version>
+  version import <kind> <zip 路径> [--version x.y.z]
+  version default|activate <kind> <version>
+  version set-port <kind> <port>
+  version remove <kind> <version> --confirm <version> [--delete-data]
+  site list|get|create|update|remove
+  site hosts apply|restore|preview
+  site sync <站点> on|off
+  db overview|list|tables <库>|table <库> <表>
+  db query "<只读 SQL>" [--database 库]
+  db query-write "<SQL>" --database 库 --confirm <库>
+  db dump <库> --path <文件>
+  db import <库> <文件> --confirm <库>
+  db create|drop <库>
+  db accounts|logs
+  db create-account --user u --password p --database 库 [--read-only]
+  db drop-account --user u [--host localhost] --confirm u@localhost
+  log read <nginx|php|mysql|redis> [--lines 200]
+  job list | job get <jobId> | job cancel <jobId>
+  config get | config set --config @配置.json
+  env status | env enable|disable <php|mysql> --confirm <php|mysql>
+  mcp --token <AI token>          stdio 客户端转接到本地 /mcp
+
+选项：
+  --json          stdout 输出完整 JSON 信封
+  --dry-run       只校验并返回将要执行的动作
+  --confirm 目标  危险操作的确认目标
+  --no-start      应用未运行时不要自动拉起
+  --timeout 秒    单次请求超时（默认 600）
+`
+
+function exitCode(code: string): number {
+  switch (code) {
+    case 'INVALID_ARGUMENT':
+      return 2
+    case 'CONFLICT':
+      return 3
+    case 'CONFIRM_REQUIRED':
+      return 4
+    case 'FORBIDDEN':
+      return 5
+    case 'UNAVAILABLE':
+      return 6
+    default:
+      return 1
+  }
+}
+
+async function main(): Promise<number> {
+  let args: ParsedArgs
+  try {
+    args = parseArgs(process.argv.slice(2))
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+    return 2
+  }
+  if (args.boolean.has('help') || args.words.length === 0) {
+    process.stdout.write(HELP)
+    return 0
+  }
+
+  let info: ControlFile
+  try {
+    info = await connect(args.boolean.has('no-start'))
+  } catch (error) {
+    process.stderr.write(`错误 [UNAVAILABLE] ${error instanceof Error ? error.message : String(error)}\n`)
+    return 6
+  }
+
+  if (args.words[0] === 'mcp') {
+    const token = flag(args, 'token') ?? process.env.DEVDOCK_TOKEN
+    if (!token) {
+      process.stderr.write('错误 [INVALID_ARGUMENT] 缺少 AI token：请用 --token 或 DEVDOCK_TOKEN 传入\n')
+      return 2
+    }
+    return runMcpProxy(info, token)
+  }
+
+  let request: Request
+  try {
+    request = await resolveRequest(args, info)
+  } catch (error) {
+    if (error instanceof CliError) {
+      process.stderr.write(`错误 [${error.code}] ${error.message}\n`)
+      return exitCode(error.code)
+    }
+    process.stderr.write(`错误 [INVALID_ARGUMENT] ${error instanceof Error ? error.message : String(error)}\n`)
+    return 2
+  }
+
+  const timeoutSec = numberFlag(args, 'timeout')
+  let result: ControlResult
+  try {
+    result = await rpc(info, request.command, request.params, {
+      dryRun: args.boolean.has('dry-run'),
+      confirm: flag(args, 'confirm'),
+      wait: !args.boolean.has('no-wait'),
+      timeoutSec
+    })
+  } catch (error) {
+    process.stderr.write(`错误 [UNAVAILABLE] 请求控制服务失败：${error instanceof Error ? error.message : String(error)}\n`)
+    return 6
+  }
+
+  let finalResult = result
+  if (result.ok && isJobData(result.data)) {
+    if (args.boolean.has('no-wait')) {
+      finalResult = result
+    } else {
+      try {
+        finalResult = await waitForJobAny(info, result.data.jobId, timeoutSec)
+      } catch (error) {
+        process.stderr.write(
+          `错误 [UNAVAILABLE] 查询任务失败：${error instanceof Error ? error.message : String(error)}\n`
+        )
+        return 6
+      }
+    }
+  }
+
+  const asJson = args.boolean.has('json') || !process.stdout.isTTY
+  if (asJson) {
+    process.stdout.write(`${JSON.stringify(finalResult, null, 2)}\n`)
+  } else if (finalResult.ok) {
+    process.stdout.write(`${formatResult(request, finalResult.data)}\n`)
+  }
+
+  if (!finalResult.ok) {
+    process.stderr.write(`错误 [${finalResult.error.code}] ${finalResult.error.message}\n`)
+    for (const hint of finalResult.hints ?? []) process.stderr.write(`提示：${hint}\n`)
+    return exitCode(finalResult.error.code)
+  }
+  return 0
+}
+
+void main().then(
+  (code) => {
+    process.exitCode = code
+  },
+  (error: unknown) => {
+    process.stderr.write(`错误 [INTERNAL] ${error instanceof Error ? error.message : String(error)}\n`)
+    process.exitCode = 1
+  }
+)

@@ -1,0 +1,69 @@
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
+
+/** 默认根目录放在 AppData 下，避免中文/空格路径导致 nginx、mysqld 启动失败 */
+const appData = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')
+
+/**
+ * 便携 / U 盘版：electron-builder 的 portable 启动器会设置 PORTABLE_EXECUTABLE_DIR，
+ * 此时把数据放在 exe 同级的 DevDock-Data，随盘携带；DEVDOCK_HOME 优先级最高。
+ */
+const portableDir = process.env.PORTABLE_EXECUTABLE_DIR?.trim()
+export const portable = Boolean(portableDir)
+export const homeDir =
+  process.env.DEVDOCK_HOME?.trim() ||
+  (portableDir ? join(portableDir, 'DevDock-Data') : join(appData, 'DevDock'))
+export const runtimeDir = join(homeDir, 'runtime')
+export const wwwDir = join(homeDir, 'www')
+export const logsDir = join(homeDir, 'logs')
+export const configDir = join(homeDir, 'config')
+export const genDir = join(configDir, 'gen')
+export const dataDir = join(homeDir, 'data')
+export const mysqlDataRoot = join(dataDir, 'mysql')
+/** MySQL datadir 按版本隔离，避免不同大版本共用数据目录 */
+export function mysqlDataDir(version: string): string {
+  return join(mysqlDataRoot, version)
+}
+export const redisDataRoot = join(dataDir, 'redis')
+/** Redis 数据目录按版本隔离：dump.rdb */
+export function redisDataDir(version: string): string {
+  return join(redisDataRoot, version)
+}
+export const tmpDir = join(homeDir, '.tmp')
+export const settingsFile = join(configDir, 'settings.json')
+/** 本地控制服务：端口 + token + pid；CLI / MCP 启动时读取 */
+export const controlFile = join(configDir, 'control.json')
+/** GUI 发放的 AI 接入 token：只保存哈希与元数据 */
+export const controlTokensFile = join(configDir, 'control-tokens.json')
+
+const DEFAULT_INDEX_PHP = `<?php
+echo '<h1>DevDock 已就绪</h1>';
+echo '<p>PHP ' . PHP_VERSION . ' / ' . PHP_SAPI . '</p>';
+echo '<p>Server: ' . ($_SERVER['SERVER_SOFTWARE'] ?? 'cli') . '</p>';
+echo '<p>Root: ' . __DIR__ . '</p>';
+`
+
+export function initDirs(): void {
+  for (const dir of [
+    homeDir,
+    runtimeDir,
+    wwwDir,
+    logsDir,
+    configDir,
+    genDir,
+    dataDir,
+    mysqlDataRoot,
+    redisDataRoot,
+    tmpDir
+  ]) {
+    mkdirSync(dir, { recursive: true })
+  }
+  const indexPath = join(wwwDir, 'index.php')
+  if (!existsSync(indexPath)) writeFileSync(indexPath, DEFAULT_INDEX_PHP, 'utf8')
+}
+
+/** 统一使用正斜杠，方便写进 nginx / my.ini 配置 */
+export function slash(p: string): string {
+  return p.replace(/\\/g, '/')
+}

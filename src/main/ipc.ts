@@ -1,0 +1,575 @@
+import { app, ipcMain, dialog, shell, clipboard, BrowserWindow } from 'electron'
+import { mkdirSync } from 'node:fs'
+import { getSettings, setPreferences, takeNotice } from './store'
+import { dispatch } from './commands'
+import { buildState } from './services/app-state'
+import { nginxCustomDir, NGINX_PORT, nginxModules } from './services/config-generator'
+import { phpConfigState, savePhpConfig, openPhpIni, completePhpIni } from './services/php-config'
+import {
+  mysqlConfigState,
+  saveMysqlConfig,
+  openMysqlIni,
+  completeMysqlIni
+} from './services/mysql-config'
+import {
+  redisConfigState,
+  saveRedisConfig,
+  openRedisConf,
+  openRedisData
+} from './services/redis-config'
+import { cancelDownload } from './services/downloader'
+import { cancelJobsByMeta, onJobProgress, waitJob, type JobRecord } from './services/jobs'
+import { refreshCatalog } from './services/version-source'
+import { configDir, homeDir, logsDir, runtimeDir, wwwDir } from './paths'
+import { isAutoStartEnabled, setAutoStart } from './services/autostart'
+import { syncGlobalCommands } from './services/env-path'
+import {
+  createToken,
+  listTokens,
+  revokeAllTokens,
+  revokeToken,
+  setTrustedMode,
+  trustedState
+} from './services/control-auth'
+import { resolveConfirmation, setConfirmationNotifier } from './services/control-confirm'
+import { controlServerInfo } from './services/control-server'
+import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
+import type {
+  AiConfirmationDecision,
+  AiPreset,
+  AiState,
+  AiTrustedMode,
+  AppConfig,
+  AppPreferences,
+  AppState,
+  CreateAccountInput,
+  DownloadProgress,
+  OpenTarget,
+  PreferencesState,
+  ServiceKind,
+  SiteInput
+} from '../shared/types'
+
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+
+function isKind(value: unknown): value is ServiceKind {
+  return typeof value === 'string' && (KINDS as string[]).includes(value)
+}
+
+/**
+ * IPC 是命令内核的适配器：renderer 仍拿到原来的返回值 / 错误，
+ * 但服务、版本、站点、数据库等操作与 CLI 走同一条命令路径。
+ */
+async function invoke<T>(name: string, params: Record<string, unknown> = {}): Promise<T> {
+  const result = await dispatch(name, params, { source: 'ipc', wait: true })
+  if (!result.ok) throw new Error(result.error.message)
+  return result.data as T
+}
+
+/** 长任务命令返回 jobId；界面侧等待任务结束再刷新状态 */
+async function runJob<T>(
+  name: string,
+  params: Record<string, unknown>
+): Promise<{ job: JobRecord; data: T }> {
+  const started = await invoke<{ jobId: string }>(name, params)
+  const job = await waitJob(started.jobId)
+  if (job.status !== 'succeeded') {
+    throw new Error(job.error || (job.status === 'canceled' ? '任务已取消' : '任务失败'))
+  }
+  return { job, data: job.result as T }
+}
+
+function isCreateAccountInput(value: unknown): value is CreateAccountInput {
+  if (!value || typeof value !== 'object') return false
+  const input = value as Record<string, unknown>
+  return (
+    typeof input.user === 'string' &&
+    typeof input.host === 'string' &&
+    typeof input.password === 'string' &&
+    typeof input.database === 'string' &&
+    typeof input.readOnly === 'boolean'
+  )
+}
+
+function isSiteInput(value: unknown): value is SiteInput {
+  if (!value || typeof value !== 'object') return false
+  const input = value as Record<string, unknown>
+  return (
+    (input.id === undefined || typeof input.id === 'string') &&
+    typeof input.name === 'string' &&
+    Array.isArray(input.domains) &&
+    input.domains.every((item) => typeof item === 'string') &&
+    typeof input.root === 'string' &&
+    typeof input.phpVersion === 'string' &&
+    (input.indexFiles === undefined || typeof input.indexFiles === 'string') &&
+    (input.extraConfig === undefined || typeof input.extraConfig === 'string') &&
+    (input.notes === undefined || typeof input.notes === 'string') &&
+    typeof input.ssl === 'boolean' &&
+    typeof input.port === 'number' &&
+    Number.isInteger(input.port) &&
+    input.port >= 1 &&
+    input.port <= 65535
+  )
+}
+
+function isPreferencePatch(value: unknown): value is Partial<AppPreferences> {
+  if (!value || typeof value !== 'object') return false
+  const patch = value as Record<string, unknown>
+  if (patch.closeToTray !== undefined && typeof patch.closeToTray !== 'boolean') return false
+  if (patch.autoStart !== undefined && typeof patch.autoStart !== 'boolean') return false
+  if (patch.theme !== undefined && patch.theme !== 'dark' && patch.theme !== 'light') return false
+  if (patch.autoStartServices !== undefined) {
+    if (!patch.autoStartServices || typeof patch.autoStartServices !== 'object') return false
+    const map = patch.autoStartServices as Record<string, unknown>
+    if (KINDS.some((kind) => typeof map[kind] !== 'boolean')) return false
+  }
+  return true
+}
+
+async function preferencesState(): Promise<PreferencesState> {
+  return {
+    ...getSettings().preferences,
+    autoStartRegistered: await isAutoStartEnabled()
+  }
+}
+
+function broadcastProgress(progress: DownloadProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send('download:progress', progress)
+  }
+}
+
+function aiState(): AiState {
+  const info = controlServerInfo()
+  return {
+    url: info?.url ?? '',
+    mcpUrl: info ? `${info.url}/mcp` : '',
+    tokens: listTokens(),
+    trusted: trustedState()
+  }
+}
+
+const AI_PRESETS: AiPreset[] = ['readonly', 'standard', 'trusted']
+
+export function registerIpc(): void {
+  setConfirmationNotifier((request) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isVisible()) win.show()
+      win.webContents.send('ai:confirmation', request)
+    }
+  })
+
+  onJobProgress((job) => {
+    const kind = job.meta?.kind
+    const version = job.meta?.version
+    if (typeof kind !== 'string' || typeof version !== 'string') return
+    if (job.status !== 'running' || job.progress.received === undefined) return
+    broadcastProgress({
+      kind: kind as ServiceKind,
+      version,
+      received: job.progress.received ?? 0,
+      total: job.progress.total ?? 0,
+      percent: job.progress.percent ?? 0,
+      done: false
+    })
+  })
+
+  ipcMain.handle('ai:state', () => aiState())
+
+  ipcMain.handle('ai:create-token', (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('参数错误')
+    const value = input as Record<string, unknown>
+    if (typeof value.name !== 'string' || !AI_PRESETS.includes(value.preset as AiPreset)) {
+      throw new Error('参数错误')
+    }
+    const days = Number(value.expiresInDays ?? 0)
+    return createToken({
+      name: value.name,
+      preset: value.preset as AiPreset,
+      expiresInDays: Number.isFinite(days) ? days : 0
+    })
+  })
+
+  ipcMain.handle('ai:revoke-token', (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    revokeToken(id)
+    return aiState()
+  })
+
+  ipcMain.handle('ai:revoke-all-tokens', () => {
+    revokeAllTokens()
+    return aiState()
+  })
+
+  ipcMain.handle('ai:set-trusted', (_event, mode: unknown) => {
+    if (mode !== 'off' && mode !== '30m' && mode !== 'session') throw new Error('参数错误')
+    setTrustedMode(mode as AiTrustedMode)
+    return aiState()
+  })
+
+  ipcMain.handle('ai:respond-confirmation', (_event, id: unknown, decision: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    if (decision !== 'once' && decision !== 'trusted30' && decision !== 'deny') {
+      throw new Error('参数错误')
+    }
+    resolveConfirmation(id, decision as AiConfirmationDecision)
+  })
+
+  ipcMain.handle('app:get-state', async () => {
+    const state = await invoke<AppState>('system.status')
+    return { ...state, notice: takeNotice() ?? undefined }
+  })
+
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node
+  }))
+
+  ipcMain.handle('service:start', async (_event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    return invoke('service.start', { kind })
+  })
+
+  ipcMain.handle('service:start-version', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    return invoke('service.startVersion', { kind, version })
+  })
+
+  ipcMain.handle('service:stop-version', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    return invoke('service.stopVersion', { kind, version })
+  })
+
+  ipcMain.handle('service:start-all', async () => invoke('service.startAll'))
+
+  ipcMain.handle('service:stop', async (_event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    return invoke('service.stop', { kind })
+  })
+
+  ipcMain.handle('service:restart', async (_event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    return invoke('service.restart', { kind })
+  })
+
+  ipcMain.handle('version:activate', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    return invoke('version.activate', { kind, version })
+  })
+
+  ipcMain.handle('version:set-default', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    return invoke('version.setDefault', { kind, version })
+  })
+
+  ipcMain.handle(
+    'version:remove',
+    async (_event, kind: unknown, version: unknown, options: unknown) => {
+      if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+      const deleteData =
+        Boolean(options) && typeof options === 'object' && (options as Record<string, unknown>).deleteData === true
+      return invoke('version.remove', { kind, version, deleteData })
+    }
+  )
+
+  ipcMain.handle('config:set-port', async (_event, kind: unknown, rawPort: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    if (kind === 'nginx') {
+      throw new Error(`Nginx 固定监听 ${NGINX_PORT} 端口，不能单独修改`)
+    }
+    const port = Number(rawPort)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('端口需为 1-65535 之间的整数')
+    }
+    return invoke('version.setPort', { kind, port })
+  })
+
+  ipcMain.handle('version:import', async (event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const result = await dialog.showOpenDialog(win!, {
+      title: `选择 ${kind} 安装包`,
+      properties: ['openFile'],
+      filters: [{ name: '压缩包', extensions: ['zip'] }]
+    })
+    if (result.canceled || !result.filePaths.length) return buildState()
+    await runJob('version.import', { kind, path: result.filePaths[0] })
+    return buildState()
+  })
+
+  ipcMain.handle('version:download', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    try {
+      const { job } = await runJob('version.install', { kind, version })
+      broadcastProgress({
+        kind,
+        version,
+        received: job.progress.received ?? 0,
+        total: job.progress.total ?? 0,
+        percent: 100,
+        done: true
+      })
+    } catch (error) {
+      broadcastProgress({
+        kind,
+        version,
+        received: 0,
+        total: 0,
+        percent: 0,
+        done: true,
+        error: error instanceof Error ? error.message : String(error)
+      })
+      throw error
+    }
+    return buildState()
+  })
+
+  ipcMain.handle('version:cancel', (_event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    cancelDownload(kind)
+    cancelJobsByMeta('kind', kind)
+  })
+
+  ipcMain.handle('catalog:refresh', async (_event, kind: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    await refreshCatalog(kind)
+    return buildState()
+  })
+
+  ipcMain.handle('log:read', async (_event, kind: unknown, lines: unknown) => {
+    if (!isKind(kind)) throw new Error('未知服务类型')
+    const count = Math.min(Math.max(Number(lines) || 300, 1), 5000)
+    const result = await invoke<{ text: string }>('log.read', { kind, lines: count })
+    return result.text
+  })
+
+  ipcMain.handle('app:open-path', async (_event, target: unknown) => {
+    const map: Record<OpenTarget, string> = {
+      home: homeDir,
+      runtime: runtimeDir,
+      www: wwwDir,
+      logs: logsDir,
+      config: configDir,
+      'nginx-custom': nginxCustomDir()
+    }
+    const dir = map[target as OpenTarget]
+    if (!dir) throw new Error('未知目录')
+    if (target === 'nginx-custom') mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+  })
+
+  ipcMain.handle('app:open-url', async (_event, url: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('非法地址')
+    await shell.openExternal(url)
+  })
+
+  ipcMain.handle('app:copy-text', (_event, text: unknown) => {
+    if (typeof text !== 'string') throw new Error('参数错误')
+    clipboard.writeText(text)
+  })
+
+  ipcMain.handle('nginx:modules', () => nginxModules())
+
+  ipcMain.handle('php:config', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return phpConfigState(version)
+  })
+
+  ipcMain.handle('php:save-config', (_event, version: unknown, config: unknown) => {
+    if (typeof version !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
+    const state = savePhpConfig(version, config)
+    void syncGlobalCommands().catch(() => undefined)
+    return state
+  })
+
+  ipcMain.handle('php:open-ini', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    await openPhpIni(version)
+  })
+
+  ipcMain.handle('php:complete-ini', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    const result = completePhpIni(version)
+    void syncGlobalCommands().catch(() => undefined)
+    return result
+  })
+
+  ipcMain.handle('mysql:config', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return mysqlConfigState(version)
+  })
+
+  ipcMain.handle('mysql:save-config', (_event, version: unknown, config: unknown) => {
+    if (typeof version !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
+    return saveMysqlConfig(version, config)
+  })
+
+  ipcMain.handle('mysql:open-ini', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    await openMysqlIni(version)
+  })
+
+  ipcMain.handle('mysql:complete-ini', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return completeMysqlIni(version)
+  })
+
+  ipcMain.handle('redis:config', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return redisConfigState(version)
+  })
+
+  ipcMain.handle('redis:save-config', (_event, version: unknown, config: unknown) => {
+    if (typeof version !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
+    return saveRedisConfig(version, config)
+  })
+
+  ipcMain.handle('redis:open-conf', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    await openRedisConf(version)
+  })
+
+  ipcMain.handle('redis:open-data', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    await openRedisData(version)
+  })
+
+  ipcMain.handle('mysql:overview', () => invoke('db.overview'))
+
+  ipcMain.handle('mysql:select', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return invoke('db.select', { version })
+  })
+
+  ipcMain.handle('mysql:set-root-password', async (_event, currentPassword: unknown, newPassword: unknown) => {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') throw new Error('参数错误')
+    await invoke('db.setRootPassword', { currentPassword, newPassword })
+  })
+
+  ipcMain.handle('mysql:accounts', () => invoke('db.accounts'))
+
+  ipcMain.handle('mysql:create-account', async (_event, input: unknown) => {
+    if (!isCreateAccountInput(input)) throw new Error('参数错误')
+    await invoke('db.createAccount', { ...input })
+  })
+
+  ipcMain.handle('mysql:drop-account', async (_event, user: unknown, host: unknown) => {
+    if (typeof user !== 'string' || typeof host !== 'string') throw new Error('参数错误')
+    await invoke('db.dropAccount', { user, host })
+  })
+
+  ipcMain.handle('mysql:databases', async () => {
+    const result = await invoke<{ databases: string[] }>('db.list')
+    return result.databases
+  })
+
+  ipcMain.handle('mysql:create-database', async (_event, name: unknown) => {
+    if (typeof name !== 'string') throw new Error('参数错误')
+    await invoke('db.create', { name })
+  })
+
+  ipcMain.handle('mysql:tables', async (_event, database: unknown) => {
+    if (typeof database !== 'string') throw new Error('参数错误')
+    const result = await invoke<{ tables: string[] }>('db.tables', { database })
+    return result.tables
+  })
+
+  ipcMain.handle('mysql:table', async (_event, database: unknown, table: unknown) => {
+    if (typeof database !== 'string' || typeof table !== 'string') throw new Error('参数错误')
+    return invoke('db.table', { database, table })
+  })
+
+  ipcMain.handle('mysql:query', async (_event, sql: unknown, database: unknown) => {
+    if (typeof sql !== 'string' || typeof database !== 'string') throw new Error('参数错误')
+    return invoke('db.query', { sql, database })
+  })
+
+  ipcMain.handle('mysql:export', async (_event, databases: unknown, targetPath: unknown) => {
+    if (!Array.isArray(databases) || !databases.every((item) => typeof item === 'string')) {
+      throw new Error('参数错误')
+    }
+    if (targetPath !== undefined && typeof targetPath !== 'string') throw new Error('参数错误')
+    const { data } = await runJob<{ path: string }>('db.dump', { databases, path: targetPath })
+    return data.path
+  })
+
+  ipcMain.handle('mysql:import', async (_event, database: unknown, sourcePath: unknown) => {
+    if (typeof database !== 'string') throw new Error('参数错误')
+    if (sourcePath !== undefined && typeof sourcePath !== 'string') throw new Error('参数错误')
+    const { data } = await runJob<{ path: string }>('db.import', { database, path: sourcePath })
+    return data.path
+  })
+
+  ipcMain.handle('mysql:logs', () => invoke('db.logs'))
+
+  ipcMain.handle('sites:list', () => invoke('site.list'))
+
+  ipcMain.handle('sites:save', async (_event, input: unknown) => {
+    if (!isSiteInput(input)) throw new Error('参数错误')
+    return invoke('site.save', { site: input })
+  })
+
+  ipcMain.handle('sites:remove', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('site.remove', { id })
+  })
+
+  ipcMain.handle('sites:pick-root', () => pickSiteRoot())
+
+  ipcMain.handle('sites:apply-hosts', () => invoke('site.hostsApply'))
+
+  ipcMain.handle('sites:restore-hosts', () => invoke('site.hostsRestore'))
+
+  ipcMain.handle('sites:hosts-preview', async () => {
+    const result = await invoke<{ content: string }>('site.hostsPreview')
+    return result.content
+  })
+
+  ipcMain.handle('sites:open', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    await openSite(id)
+  })
+
+  ipcMain.handle('sites:open-root', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    await openSiteRoot(id)
+  })
+
+  ipcMain.handle('sites:sync', async (_event, id: unknown, enabled: unknown) => {
+    if (typeof id !== 'string' || typeof enabled !== 'boolean') throw new Error('参数错误')
+    return invoke('site.setSync', { id, enabled })
+  })
+
+  ipcMain.handle('sites:save-sync-config', async (_event, id: unknown, config: unknown) => {
+    if (typeof id !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
+    return invoke('site.saveSyncConfig', { id, config })
+  })
+
+  ipcMain.handle('app:preferences', () => preferencesState())
+
+  ipcMain.handle('app:update-preferences', async (_event, patch: unknown) => {
+    if (!isPreferencePatch(patch)) throw new Error('参数错误')
+    if (typeof patch.autoStart === 'boolean') {
+      await setAutoStart(patch.autoStart)
+    }
+    setPreferences(patch)
+    return preferencesState()
+  })
+
+  ipcMain.handle('env:commands', () => invoke('env.status'))
+
+  ipcMain.handle('env:set-command', async (_event, kind: unknown, enabled: unknown) => {
+    if (kind !== 'php' && kind !== 'mysql') throw new Error('未知命令类型')
+    if (typeof enabled !== 'boolean') throw new Error('参数错误')
+    return invoke(enabled ? 'env.enable' : 'env.disable', { kind })
+  })
+
+  ipcMain.handle('app:config', () => invoke('config.get'))
+
+  ipcMain.handle('app:save-config', async (_event, value: unknown) => {
+    if (!value || typeof value !== 'object') throw new Error('参数错误')
+    return invoke('config.set', { config: value as AppConfig })
+  })
+}

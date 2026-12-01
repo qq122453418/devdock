@@ -1,0 +1,68 @@
+# DevDock
+
+Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
+
+支持多版本运行时管理、多站点与 HTTPS、MySQL 图形化管理、站点开发同步，并提供本地 CLI 与 MCP 接入。
+
+## 快速开始
+
+1. 从 Release 下载：完整包 `DevDock-<version>-win-x64.zip`；只用图形界面可下 `DevDock-<version>-gui-win-x64.zip`；只用命令行可下 `DevDock-CLI-<version>-win-x64.zip`。
+2. 解压后把目录放到有写权限的位置，双击 `DevDock.exe`。首次会在同级创建 `DevDock-Data/` 存放运行时、配置、站点与日志；放在 U 盘即为便携版。
+3. 在界面里下载或导入 Nginx / PHP / MySQL / Redis。应用不内置运行时，首次需要联网。
+4. 点顶栏「启动全部」，或在各服务行里单独启动。
+
+产物未签名，首次运行可能触发 SmartScreen，选择「更多信息 → 仍要运行」即可。
+
+## 功能
+
+- 运行时：Nginx / PHP / MySQL / Redis 多版本下载、导入、启停、删除；PHP / MySQL / Redis 支持多版本同时运行
+- 在线版本：从官方源获取最新版本，也可输入版本号或导入本地 zip；结果缓存，重启后不用重新获取
+- 站点：多站点、独立 PHP 版本、自定义 index、伪静态与额外 Nginx 配置、自签 HTTPS、hosts 写入与恢复、项目信息
+- MySQL：root 密码、账号授权、库表浏览、SQL 执行、导入导出、错误日志与慢查询
+- 开发同步：BrowserSync 监听站点目录自动刷新，可配置端口、访问路径与局域网
+- 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf，手改内容保留
+- 全局命令：把 `php` / `mysql` 加入当前用户 PATH，切换默认版本自动跟随
+- 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
+- 命令行与 AI：本地控制服务、CLI、MCP 接入
+
+## 命令行（CLI）
+
+界面与 CLI 共用同一套命令内核：应用运行时在本机 `127.0.0.1` 随机端口开控制服务，CLI 通过 `POST /rpc` 调用。
+
+```bash
+devdock status
+devdock service start redis --wait
+devdock version list php
+devdock version install redis 8.10.3
+devdock job list
+devdock site create --name blog --domain blog.local --root D:\www\blog --php 8.3.37
+devdock db query "SELECT VERSION()"
+devdock commands --json
+```
+
+- 非 TTY 或加 `--json` 时，stdout 只输出 JSON 信封
+- `--dry-run` 只校验；`--confirm <目标>` 用于删除版本、站点、数据库等危险操作；`--no-start` 禁止自动拉起应用
+- 安装、导入、导出返回 `jobId`，默认等待并显示进度，`--no-wait` 可立即返回
+- 发布版 CLI 是独立的 `cli/devdock.exe`，与主程序放同一目录即可
+
+## AI 接入（MCP）
+
+顶栏「AI 接入」为每个客户端发 token（只读 / 标准 / 完全信任），明文只在创建时显示一次，磁盘只存哈希。
+
+- MCP 端点：`http://127.0.0.1:<端口>/mcp`，请求头 `Authorization: Bearer <token>`，页面可一键复制客户端配置
+- 标准档调用危险操作时，DevDock 窗口会弹出授权框，可选「允许一次」「允许 30 分钟」「拒绝」
+- 只提供命令注册表生成的 tools 与状态 / 日志资源，不提供通用 shell
+- 只支持 stdio 的客户端用 `devdock mcp --token <token>` 转接（也可设 `DEVDOCK_TOKEN`）
+- 客户端支持 HTTP MCP 时不需要 CLI
+
+## 数据目录
+
+默认 `%APPDATA%\DevDock`；便携版放在 exe 同级 `DevDock-Data`；可用环境变量 `DEVDOCK_HOME` 覆盖。
+
+```
+runtime/<服务>/<版本>/   解压后的运行时
+config/                  设置、生成的配置、控制服务 token
+www/                     默认站点根目录
+data/mysql、data/redis   数据库与 Redis 数据
+logs/                    服务日志、命令审计
+```

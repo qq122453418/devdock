@@ -1,0 +1,240 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import AdmZip from 'adm-zip'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const pkgFile = join(root, 'package.json')
+const input = process.argv[2]
+const preview = process.argv.includes('--preview')
+
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/
+
+function parseVersion(text) {
+  const matched = SEMVER.exec(text)
+  if (!matched) return null
+  return {
+    core: [Number(matched[1]), Number(matched[2]), Number(matched[3])],
+    pre: matched[4] ? matched[4].split('.') : []
+  }
+}
+
+/** SemVer 比较：新版本大于 / 等于 / 小于旧版本时返回 1 / 0 / -1 */
+function compareVersion(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a.core[i] !== b.core[i]) return a.core[i] > b.core[i] ? 1 : -1
+  }
+  if (!a.pre.length || !b.pre.length) {
+    return a.pre.length === b.pre.length ? 0 : a.pre.length ? -1 : 1
+  }
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i]
+    const y = b.pre[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const xNumeric = /^\d+$/.test(x)
+    const yNumeric = /^\d+$/.test(y)
+    if (xNumeric && yNumeric) {
+      if (Number(x) !== Number(y)) return Number(x) > Number(y) ? 1 : -1
+    } else if (xNumeric !== yNumeric) {
+      return xNumeric ? -1 : 1
+    } else if (x !== y) {
+      return x > y ? 1 : -1
+    }
+  }
+  return 0
+}
+
+const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
+const current = pkg.version
+if (!parseVersion(current)) {
+  console.error(`package.json 的版本号不合法：${current}`)
+  process.exit(1)
+}
+
+let version = current
+if (input) {
+  version = input.replace(/^v/, '')
+  const next = parseVersion(version)
+  if (!next) {
+    console.error(`版本号格式不正确：${input}（示例：0.2.0 或 1.0.0-beta.1）`)
+    process.exit(1)
+  }
+  if (compareVersion(next, parseVersion(current)) < 0) {
+    console.error(`版本号不能低于当前版本：${version} < ${current}`)
+    process.exit(1)
+  }
+  if (version === current) {
+    console.log(`版本号已是 ${version}`)
+  } else if (preview) {
+    console.log(`预览版本：${version}（不修改 package.json）`)
+  } else {
+    pkg.version = version
+    writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
+    console.log(`版本号已更新：${version}`)
+  }
+}
+
+function capture(cmd, args) {
+  const result = spawnSync(cmd, args, { cwd: root, encoding: 'utf8' })
+  return result.status === 0 ? result.stdout.trim() : ''
+}
+
+const tag = `v${version}`
+const notesFile = [join(root, 'release-notes', `${version}.md`), join(root, 'release-notes', `${tag}.md`)].find(
+  (file) => existsSync(file)
+)
+const customNotes = notesFile ? readFileSync(notesFile, 'utf8').trim() : ''
+if (notesFile) {
+  console.log(`使用说明文件：release-notes/${basename(notesFile)}`)
+} else {
+  console.warn(`未提供 release-notes/${version}.md，Release 说明只包含下载信息`)
+}
+
+const downloadNotes = [
+  '## 下载',
+  '',
+  `- \`DevDock-${version}-win-x64.zip\`：完整包，解压得到 \`DevDock-${version}/\`，含 \`DevDock.exe\` 与 \`cli/devdock.exe\`（推荐）`,
+  `- \`DevDock-${version}-gui-win-x64.zip\`：仅图形界面，解压得到 \`DevDock-${version}/DevDock.exe\``,
+  `- \`DevDock-CLI-${version}-win-x64.zip\`：仅命令行，解压得到 \`DevDock-CLI-${version}/devdock.exe\``,
+  ''
+].join('\n')
+const body = customNotes ? `${downloadNotes}\n${customNotes}` : downloadNotes
+
+if (preview) {
+  console.log(body)
+  process.exit(0)
+}
+
+for (const script of ['typecheck', 'package', 'build:cli:exe']) {
+  const result = spawnSync('npm', ['run', script], { cwd: root, stdio: 'inherit', shell: true })
+  if (result.status !== 0) process.exit(result.status ?? 1)
+}
+
+const mainExe = join(root, 'release', `DevDock-${version}.exe`)
+const cliExe = join(root, 'release', 'cli', 'devdock.exe')
+const fullZip = join(root, 'release', `DevDock-${version}-win-x64.zip`)
+const guiZip = join(root, 'release', `DevDock-${version}-gui-win-x64.zip`)
+const cliZip = join(root, 'release', `DevDock-CLI-${version}-win-x64.zip`)
+if (existsSync(mainExe) && existsSync(cliExe)) {
+  const appFolder = `DevDock-${version}`
+  const cliFolder = `DevDock-CLI-${version}`
+  const full = new AdmZip()
+  full.addLocalFile(mainExe, appFolder, 'DevDock.exe')
+  full.addLocalFile(cliExe, `${appFolder}/cli`, 'devdock.exe')
+  full.writeZip(fullZip)
+  const gui = new AdmZip()
+  gui.addLocalFile(mainExe, appFolder, 'DevDock.exe')
+  gui.writeZip(guiZip)
+  const cli = new AdmZip()
+  cli.addLocalFile(cliExe, cliFolder, 'devdock.exe')
+  cli.writeZip(cliZip)
+  console.log(`已打包 ${basename(fullZip)}、${basename(guiZip)}、${basename(cliZip)}`)
+} else {
+  console.warn('缺少主程序或 CLI exe，跳过打包')
+}
+
+if (capture('git', ['tag', '--list', tag])) {
+  const tagged = capture('git', ['rev-parse', `${tag}^{}`])
+  if (tagged && tagged !== capture('git', ['rev-parse', 'HEAD'])) {
+    console.warn(`标签 ${tag} 已存在且指向其他提交，将复用现有标签发布`)
+  } else {
+    console.log(`标签 ${tag} 已存在，跳过创建`)
+  }
+} else {
+  const result = spawnSync('git', ['tag', '-a', tag, '-m', `DevDock ${version}`], {
+    cwd: root,
+    stdio: 'inherit'
+  })
+  if (result.status !== 0) process.exit(result.status ?? 1)
+  console.log(`已创建本地标签 ${tag}`)
+}
+
+const token = process.env.GITEA_TOKEN
+if (!token) {
+  console.warn('未设置 GITEA_TOKEN，跳过标签推送与 Release 上传')
+  process.exit(0)
+}
+
+const remote = process.env.GITEA_REMOTE || 'gitea'
+const remoteUrl = capture('git', ['remote', 'get-url', remote])
+const matched = remoteUrl.match(/^(https?):\/\/([^/]+)\/(.+?)(?:\.git)?\/?$/)
+if (!matched) {
+  console.warn(`无法从远程 ${remote} 解析 Gitea 地址：${remoteUrl}`)
+  process.exit(0)
+}
+const [, protocol, host, repoPath] = matched
+const repo = process.env.GITEA_REPO || repoPath.replace(/\.git$/, '')
+const base = (process.env.GITEA_URL || `${protocol}://${host}`).replace(/\/$/, '')
+const user = process.env.GITEA_USER || repo.split('/')[0]
+
+const auth = Buffer.from(`${user}:${token}`).toString('base64')
+const pushed = spawnSync('git', ['push', remote, `refs/tags/${tag}`], {
+  cwd: root,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.extraHeader',
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${auth}`
+  }
+})
+if (pushed.status !== 0) {
+  console.error('标签推送失败，跳过 Release 上传')
+  process.exit(1)
+}
+
+async function api(pathname, init = {}) {
+  return fetch(`${base}/api/v1${pathname}`, {
+    ...init,
+    headers: { Authorization: `token ${token}`, ...(init.headers ?? {}) }
+  })
+}
+
+try {
+  let response = await api(`/repos/${repo}/releases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag_name: tag, name: `DevDock ${tag}`, body })
+  })
+  if (response.status === 409) {
+    response = await api(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
+  }
+  if (!response.ok) {
+    throw new Error(`创建 Release 失败：${response.status} ${await response.text()}`)
+  }
+  const release = await response.json()
+
+  const assets = await api(`/repos/${repo}/releases/${release.id}/assets`)
+  const existing = assets.ok ? await assets.json() : []
+
+  for (const asset of [
+    { file: fullZip, name: basename(fullZip) },
+    { file: guiZip, name: basename(guiZip) },
+    { file: cliZip, name: basename(cliZip) }
+  ]) {
+    if (!existsSync(asset.file)) {
+      console.warn(`缺少产物，跳过上传：${asset.file}`)
+      continue
+    }
+    const { file, name } = asset
+    const old = existing.find((item) => item.name === name)
+    if (old) {
+      await api(`/repos/${repo}/releases/${release.id}/assets/${old.id}`, { method: 'DELETE' })
+    }
+    const form = new FormData()
+    form.append('attachment', new Blob([readFileSync(file)]), name)
+    const upload = await api(
+      `/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
+      { method: 'POST', body: form }
+    )
+    if (!upload.ok) throw new Error(`上传 ${name} 失败：${upload.status} ${await upload.text()}`)
+    console.log(`已上传 ${name}`)
+  }
+  console.log(`Release ${tag} 已完成：${base}/${repo}/releases/tag/${tag}`)
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}

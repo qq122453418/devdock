@@ -1,0 +1,124 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  AiConfirmationDecision,
+  AiConfirmationRequest,
+  AiState,
+  AiTokenCreateInput,
+  AiTokenCreated,
+  AiTrustedMode,
+  AppConfig,
+  AppPreferences,
+  CreateAccountInput,
+  DevDockApi,
+  DownloadProgress,
+  GlobalCommandKind,
+  MysqlConfig,
+  OpenTarget,
+  PhpConfig,
+  PhpIniCompleteResult,
+  RedisConfig,
+  RemoveVersionOptions,
+  ServiceKind,
+  SiteInput,
+  SiteSyncConfig
+} from '../shared/types'
+
+const api: DevDockApi = {
+  getState: () => ipcRenderer.invoke('app:get-state'),
+  getInfo: () => ipcRenderer.invoke('app:info'),
+  start: (kind: ServiceKind) => ipcRenderer.invoke('service:start', kind),
+  startVersion: (kind: ServiceKind, version: string) =>
+    ipcRenderer.invoke('service:start-version', kind, version),
+  stopVersion: (kind: ServiceKind, version: string) =>
+    ipcRenderer.invoke('service:stop-version', kind, version),
+  startAll: () => ipcRenderer.invoke('service:start-all'),
+  stop: (kind: ServiceKind) => ipcRenderer.invoke('service:stop', kind),
+  restart: (kind: ServiceKind) => ipcRenderer.invoke('service:restart', kind),
+  activate: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:activate', kind, version),
+  setDefault: (kind: ServiceKind, version: string) =>
+    ipcRenderer.invoke('version:set-default', kind, version),
+  removeVersion: (kind: ServiceKind, version: string, options?: RemoveVersionOptions) =>
+    ipcRenderer.invoke('version:remove', kind, version, options ?? {}),
+  setPort: (kind: ServiceKind, port: number) => ipcRenderer.invoke('config:set-port', kind, port),
+  importZip: (kind: ServiceKind) => ipcRenderer.invoke('version:import', kind),
+  download: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:download', kind, version),
+  refreshCatalog: (kind: ServiceKind) => ipcRenderer.invoke('catalog:refresh', kind),
+  cancel: (kind: ServiceKind) => ipcRenderer.invoke('version:cancel', kind),
+  readLog: (kind: ServiceKind, lines: number) => ipcRenderer.invoke('log:read', kind, lines),
+  openPath: (target: OpenTarget) => ipcRenderer.invoke('app:open-path', target),
+  openUrl: (url: string) => ipcRenderer.invoke('app:open-url', url),
+  copyText: (text: string) => ipcRenderer.invoke('app:copy-text', text),
+  phpConfig: (version: string) => ipcRenderer.invoke('php:config', version),
+  phpSaveConfig: (version: string, config: PhpConfig) =>
+    ipcRenderer.invoke('php:save-config', version, config),
+  phpOpenIni: (version: string) => ipcRenderer.invoke('php:open-ini', version),
+  phpCompleteIni: (version: string): Promise<PhpIniCompleteResult> =>
+    ipcRenderer.invoke('php:complete-ini', version),
+  nginxModules: () => ipcRenderer.invoke('nginx:modules'),
+  mysqlConfig: (version: string) => ipcRenderer.invoke('mysql:config', version),
+  mysqlSaveConfig: (version: string, config: MysqlConfig) =>
+    ipcRenderer.invoke('mysql:save-config', version, config),
+  mysqlOpenIni: (version: string) => ipcRenderer.invoke('mysql:open-ini', version),
+  mysqlCompleteIni: (version: string) => ipcRenderer.invoke('mysql:complete-ini', version),
+  redisConfig: (version: string) => ipcRenderer.invoke('redis:config', version),
+  redisSaveConfig: (version: string, config: RedisConfig) =>
+    ipcRenderer.invoke('redis:save-config', version, config),
+  redisOpenConf: (version: string) => ipcRenderer.invoke('redis:open-conf', version),
+  redisOpenData: (version: string) => ipcRenderer.invoke('redis:open-data', version),
+  onDownload: (cb: (progress: DownloadProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: DownloadProgress): void => cb(progress)
+    ipcRenderer.on('download:progress', handler)
+    return () => ipcRenderer.removeListener('download:progress', handler)
+  },
+  mysqlOverview: () => ipcRenderer.invoke('mysql:overview'),
+  mysqlSelect: (version: string) => ipcRenderer.invoke('mysql:select', version),
+  mysqlSetRootPassword: (currentPassword: string, newPassword: string) =>
+    ipcRenderer.invoke('mysql:set-root-password', currentPassword, newPassword),
+  mysqlAccounts: () => ipcRenderer.invoke('mysql:accounts'),
+  mysqlCreateAccount: (input: CreateAccountInput) => ipcRenderer.invoke('mysql:create-account', input),
+  mysqlDropAccount: (user: string, host: string) => ipcRenderer.invoke('mysql:drop-account', user, host),
+  mysqlDatabases: () => ipcRenderer.invoke('mysql:databases'),
+  mysqlCreateDatabase: (name: string) => ipcRenderer.invoke('mysql:create-database', name),
+  mysqlTables: (database: string) => ipcRenderer.invoke('mysql:tables', database),
+  mysqlTable: (database: string, table: string) => ipcRenderer.invoke('mysql:table', database, table),
+  mysqlQuery: (sql: string, database: string) => ipcRenderer.invoke('mysql:query', sql, database),
+  mysqlExport: (databases: string[], targetPath?: string) =>
+    ipcRenderer.invoke('mysql:export', databases, targetPath),
+  mysqlImport: (database: string, sourcePath?: string) =>
+    ipcRenderer.invoke('mysql:import', database, sourcePath),
+  mysqlLogs: () => ipcRenderer.invoke('mysql:logs'),
+  sitesList: () => ipcRenderer.invoke('sites:list'),
+  sitesSave: (input: SiteInput) => ipcRenderer.invoke('sites:save', input),
+  sitesRemove: (id: string) => ipcRenderer.invoke('sites:remove', id),
+  sitesPickRoot: () => ipcRenderer.invoke('sites:pick-root'),
+  sitesApplyHosts: () => ipcRenderer.invoke('sites:apply-hosts'),
+  sitesRestoreHosts: () => ipcRenderer.invoke('sites:restore-hosts'),
+  sitesHostsPreview: () => ipcRenderer.invoke('sites:hosts-preview'),
+  sitesOpen: (id: string) => ipcRenderer.invoke('sites:open', id),
+  sitesOpenRoot: (id: string) => ipcRenderer.invoke('sites:open-root', id),
+  sitesSync: (id: string, enabled: boolean) => ipcRenderer.invoke('sites:sync', id, enabled),
+  sitesSaveSyncConfig: (id: string, config: SiteSyncConfig) =>
+    ipcRenderer.invoke('sites:save-sync-config', id, config),
+  preferences: () => ipcRenderer.invoke('app:preferences'),
+  updatePreferences: (patch: Partial<AppPreferences>) => ipcRenderer.invoke('app:update-preferences', patch),
+  globalCommands: () => ipcRenderer.invoke('env:commands'),
+  setGlobalCommand: (kind: GlobalCommandKind, enabled: boolean) =>
+    ipcRenderer.invoke('env:set-command', kind, enabled),
+  aiState: (): Promise<AiState> => ipcRenderer.invoke('ai:state'),
+  aiCreateToken: (input: AiTokenCreateInput): Promise<AiTokenCreated> =>
+    ipcRenderer.invoke('ai:create-token', input),
+  aiRevokeToken: (id: string): Promise<AiState> => ipcRenderer.invoke('ai:revoke-token', id),
+  aiRevokeAllTokens: (): Promise<AiState> => ipcRenderer.invoke('ai:revoke-all-tokens'),
+  aiSetTrusted: (mode: AiTrustedMode): Promise<AiState> => ipcRenderer.invoke('ai:set-trusted', mode),
+  onAiConfirmation: (cb: (request: AiConfirmationRequest) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: AiConfirmationRequest): void => cb(request)
+    ipcRenderer.on('ai:confirmation', handler)
+    return () => ipcRenderer.removeListener('ai:confirmation', handler)
+  },
+  aiRespondConfirmation: (id: string, decision: AiConfirmationDecision) =>
+    ipcRenderer.invoke('ai:respond-confirmation', id, decision),
+  config: () => ipcRenderer.invoke('app:config'),
+  saveConfig: (config: AppConfig) => ipcRenderer.invoke('app:save-config', config)
+}
+
+contextBridge.exposeInMainWorld('api', api)

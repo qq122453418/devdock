@@ -1,0 +1,143 @@
+:root {
+  --bg: #0f1115;
+  --panel: #161a21;
+  --panel-2: #1c222b;
+  --line: #262d38;
+  --text: #e6ebf2;
+  --muted: #8b96a8;
+  --accent: #3ddc97;
+  --accent-dim: #1f7d5a;
+  --danger: #ff5f68;
+  --warn: #f5a524;
+  --code-bg: #0d1117;
+  --code-text: #a9b6c8;
+  --error-line: #ff9aa0;
+  --error-bg: #38191d;
+  --error-border: #7a3037;
+  --error-text: #ffc5c8;
+  --subtle: #5f6b7c;
+  --topbar-from: #141922;
+  --topbar-to: #101318;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-2: #f0f3f7;
+  --line: #dfe4ec;
+  --text: #1c2430;
+  --muted: #66717f;
+  --accent: #16a06a;
+  --accent-dim: #1f8f62;
+  --danger: #d93a44;
+  --warn: #c47a12;
+  --code-bg: #f6f8fa;
+  --code-text: #3a4553;
+  --error-line: #c0262e;
+  --error-bg: #fdecec;
+  --error-border: #e3a2a6;
+  --error-text: #a1242c;
+  --subtle: #8a94a2;
+  --topbar-from: #ffffff;
+  --topbar-to: #f2f5f9;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 7px 14px;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+button:hover:not(:disabled) {
+  border-color: #3a4555;
+  background: #232b36;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent-dim);
+  border-color: transparent;
+  color: #eafff6;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #26936a;
+}
+
+button.danger {
+  background: #4a1f24;
+  border-color: #6b2b31;
+  color: #ffb3b7;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #5c262c;
+}
+
+button.ghost {
+  background: transparent;
+}
+
+input,
+select {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: #0d1117;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  outline: none;
+}
+
+input:focus,
+select:focus {
+  border-color: var(--accent-dim);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c3542;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
