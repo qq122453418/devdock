@@ -69,19 +69,18 @@ const currentVersion = computed(() =>
 )
 
 const manualVersion = ref('')
+const installOpen = ref(false)
 
-/** 列表行默认只显示服务摘要；已安装版本与「更多版本」展开后显示。 */
+/** 列表行默认只显示服务摘要；已安装版本展开后显示。 */
 const expanded = ref(false)
-/** 尚未安装任何版本时强制展开，避免找不到下载 / 导入入口；下载中也不收起。 */
-const showDetails = computed(
-  () => expanded.value || props.installed.length === 0 || isDownloading.value
-)
+const showDetails = computed(() => expanded.value && props.installed.length > 0)
 
-// 装好第一个版本后保持展开，避免刚安装完详情突然收起
+// 装好第一个版本后保持展开，避免刚安装完详情突然收起；版本删空时收起
 watch(
   () => props.installed.length,
   (next, prev) => {
     if (prev === 0 && next > 0) expanded.value = true
+    if (next === 0) expanded.value = false
   }
 )
 
@@ -158,7 +157,14 @@ function onAutoStart(event: Event): void {
         <template v-else>未安装</template>
       </span>
       <span class="state">{{ service.running ? '运行中' : '已停止' }}</span>
+      <label class="head-auto" title="随 DevDock 启动：下次启动时恢复该服务上次运行的版本">
+        <input type="checkbox" :checked="autoStart" :disabled="busy" @change="onAutoStart" />
+        随 DevDock 启动
+      </label>
       <div class="head-actions">
+        <button class="ghost tiny" title="安装、下载或导入版本" @click="installOpen = true">
+          安装
+        </button>
         <button
           v-if="service.kind === 'nginx'"
           class="ghost tiny"
@@ -323,11 +329,6 @@ function onAutoStart(event: Event): void {
     </div>
     <span v-if="service.kind === 'nginx' && service.pid" class="pid">PID {{ service.pid }}</span>
 
-    <div v-if="!installed.length" class="empty-hint">
-      <strong>尚未安装 {{ title }}</strong>
-      <span>点下方「获取在线版本」抓取官方最新版本，或输入版本号下载、导入本地 zip。</span>
-    </div>
-
     <div v-if="service.kind === 'nginx'" class="default-site">
       <span>默认站（www）</span>
       <div class="default-site-actions">
@@ -337,71 +338,79 @@ function onAutoStart(event: Event): void {
         <button class="ghost tiny" title="打开 www 目录" @click="openWww">目录</button>
       </div>
     </div>
-
-    <label class="auto-start" title="下次启动 DevDock 时恢复该服务上次运行的版本">
-      <input type="checkbox" :checked="autoStart" :disabled="busy" @change="onAutoStart" />
-      随 DevDock 启动
-    </label>
-
-    <div class="catalog">
-      <div class="catalog-head">
-        <span>更多版本</span>
-        <div class="catalog-tools">
-          <button
-            class="ghost tiny"
-            :disabled="busy || isDownloading || refreshing"
-            @click="emit('refresh')"
-          >
-            {{ refreshing ? '获取中…' : '获取在线版本' }}
-          </button>
-          <button class="ghost tiny" :disabled="busy || isDownloading" @click="emit('import')">
-            导入本地 zip
-          </button>
-        </div>
-      </div>
-      <div v-if="catalog.length" class="chips">
-        <button
-          v-for="item in catalog"
-          :key="item.version"
-          class="chip"
-          :disabled="busy || isDownloading"
-          @click="onCatalog(item.version)"
-        >
-          <template v-if="installed.includes(item.version)">✓ {{ item.version }}</template>
-          <template v-else>{{ item.version }}<em v-if="item.sizeMB">{{ item.sizeMB }}MB</em></template>
-        </button>
-      </div>
-      <p v-else class="catalog-empty">尚未获取在线版本（获取一次后会保存，重启不用重新获取）</p>
-      <p v-if="fetchedLabel" class="catalog-time">上次获取 {{ fetchedLabel }}</p>
-      <p v-if="catalogError" class="catalog-error">
-        {{ catalogError }}
-        <span>可稍后重试，或直接输入版本号下载、用「导入本地 zip」离线安装。</span>
-      </p>
-      <div class="manual">
-        <input
-          v-model="manualVersion"
-          placeholder="输入版本号，如 8.0.46"
-          :disabled="busy || isDownloading"
-          @keyup.enter="submitManual"
-        />
-        <button
-          class="ghost tiny"
-          :disabled="busy || isDownloading || !manualVersion.trim()"
-          @click="submitManual"
-        >
-          下载
-        </button>
-      </div>
-      <button class="official" @click="openOfficial">想装其他版本？去官方下载页找 →</button>
-      <div v-if="progress" class="progress">
-        <div class="bar"><span :style="{ width: progress.percent + '%' }" /></div>
-        <span class="progress-text">
-          {{ progress.error ? progress.error : progress.done ? '解压安装中…' : progress.percent + '%' }}
-        </span>
-        <button v-if="isDownloading" class="ghost tiny" @click="emit('cancel')">取消</button>
-      </div>
     </div>
-    </div>
+
+    <Teleport to="body">
+      <div v-if="installOpen" class="install-mask" @click.self="installOpen = false">
+        <section class="install-panel">
+          <header class="install-head">
+            <div>
+              <h3>安装 {{ title }}</h3>
+              <p class="install-sub">选择在线版本、输入版本号，或导入本地 zip</p>
+            </div>
+            <button class="ghost tiny" @click="installOpen = false">关闭</button>
+          </header>
+          <div class="catalog install-body">
+            <div class="catalog-head">
+              <span>更多版本</span>
+              <div class="catalog-tools">
+                <button
+                  class="ghost tiny"
+                  :disabled="busy || isDownloading || refreshing"
+                  @click="emit('refresh')"
+                >
+                  {{ refreshing ? '获取中…' : '获取在线版本' }}
+                </button>
+                <button class="ghost tiny" :disabled="busy || isDownloading" @click="emit('import')">
+                  导入本地 zip
+                </button>
+              </div>
+            </div>
+            <div v-if="catalog.length" class="chips">
+              <button
+                v-for="item in catalog"
+                :key="item.version"
+                class="chip"
+                :disabled="busy || isDownloading"
+                @click="onCatalog(item.version)"
+              >
+                <template v-if="installed.includes(item.version)">✓ {{ item.version }}</template>
+                <template v-else>{{ item.version }}<em v-if="item.sizeMB">{{ item.sizeMB }}MB</em></template>
+              </button>
+            </div>
+            <p v-else class="catalog-empty">尚未获取在线版本（获取一次后会保存，重启不用重新获取）</p>
+            <p v-if="fetchedLabel" class="catalog-time">上次获取 {{ fetchedLabel }}</p>
+            <p v-if="catalogError" class="catalog-error">
+              {{ catalogError }}
+              <span>可稍后重试，或直接输入版本号下载、用「导入本地 zip」离线安装。</span>
+            </p>
+            <div class="manual">
+              <input
+                v-model="manualVersion"
+                placeholder="输入版本号，如 8.0.46"
+                :disabled="busy || isDownloading"
+                @keyup.enter="submitManual"
+              />
+              <button
+                class="ghost tiny"
+                :disabled="busy || isDownloading || !manualVersion.trim()"
+                @click="submitManual"
+              >
+                下载
+              </button>
+            </div>
+            <button class="official" @click="openOfficial">想装其他版本？去官方下载页找 →</button>
+            <div v-if="progress" class="progress">
+              <div class="bar"><span :style="{ width: progress.percent + '%' }" /></div>
+              <span class="progress-text">
+                {{ progress.error ? progress.error : progress.done ? '解压安装中…' : progress.percent + '%' }}
+              </span>
+              <button v-if="isDownloading" class="ghost tiny" @click="emit('cancel')">取消</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Teleport>
   </article>
 </template>
 
@@ -485,6 +494,21 @@ h2 {
 .running .state {
   color: var(--accent);
   border-color: rgba(61, 220, 151, 0.4);
+}
+
+.head-auto {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.head-auto input {
+  margin: 0;
 }
 
 .head-actions {
@@ -691,25 +715,6 @@ h2 {
   color: var(--error-text);
 }
 
-.empty-hint {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-  background: var(--panel-2);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.empty-hint strong {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .catalog-empty {
   margin: 0;
   font-size: 11.5px;
@@ -728,15 +733,6 @@ h2 {
 .default-site-actions {
   display: flex;
   gap: 6px;
-}
-
-.auto-start {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--muted);
-  cursor: pointer;
 }
 
 .catalog {
@@ -871,5 +867,49 @@ button.tiny {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.install-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 8, 12, 0.72);
+}
+
+.install-panel {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  overflow: auto;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.install-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.install-head h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+}
+
+.install-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.install-body {
+  border-top: 0;
+  padding-top: 0;
 }
 </style>
