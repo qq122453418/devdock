@@ -96,10 +96,8 @@ if (notesFile) {
 const downloadNotes = [
   '## 下载',
   '',
-  `- \`DevDock-${version}-gui-win-x64.zip\`：图形界面，解压得到 \`DevDock-${version}/DevDock.exe\``,
-  `- \`DevDock-CLI-${version}-win-x64.zip\`：命令行工具，解压得到 \`DevDock-CLI-${version}/devdock.exe\``,
-  '',
-  '完整包（主程序 + CLI）超过 Gitee 单附件 100MB 限制，未上传；需要两者请分别下载上面的两个 zip。',
+  `- \`DevDock-${version}-gui-win-x64.zip\`：图形界面，解压得到 \`DevDock-${version}/DevDock.exe\`（推荐，普通使用下载这个）`,
+  `- \`DevDock-CLI-${version}-win-x64.zip\`：命令行工具，解压得到 \`DevDock-CLI-${version}/devdock.exe\`（需要命令行或 stdio MCP 时下载）`,
   ''
 ].join('\n')
 const body = customNotes ? `${downloadNotes}\n${customNotes}` : downloadNotes
