@@ -17,6 +17,7 @@ import { compareVersions, getBinary, isInstalled, resolveActive, versionDir } fr
 import { phpIniPath, writeConfig, myIniPath, nginxConfPath, NGINX_PORT } from './config-generator'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
+import { assertMysqlRuntime } from './mysql-runtime'
 import { ensureRedisPorts } from './redis-ports'
 import type { ServiceKind, ServiceStatus } from '../../shared/types'
 
@@ -431,6 +432,7 @@ class ProcessManager {
 
   private async startMysqlVersion(version: string): Promise<void> {
     if (!isInstalled('mysql', version)) throw new Error(`MySQL ${version} 尚未安装`)
+    assertMysqlRuntime(version)
     const key = this.mysqlKey(version)
     if (this.running.has(key)) return
     const ports = await ensureMysqlPorts()
