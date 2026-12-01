@@ -96,9 +96,10 @@ if (notesFile) {
 const downloadNotes = [
   '## 下载',
   '',
-  `- \`DevDock-${version}-win-x64.zip\`：完整包，解压得到 \`DevDock-${version}/\`，含 \`DevDock.exe\` 与 \`cli/devdock.exe\`（推荐）`,
-  `- \`DevDock-${version}-gui-win-x64.zip\`：仅图形界面，解压得到 \`DevDock-${version}/DevDock.exe\``,
-  `- \`DevDock-CLI-${version}-win-x64.zip\`：仅命令行，解压得到 \`DevDock-CLI-${version}/devdock.exe\``,
+  `- \`DevDock-${version}-gui-win-x64.zip\`：图形界面，解压得到 \`DevDock-${version}/DevDock.exe\``,
+  `- \`DevDock-CLI-${version}-win-x64.zip\`：命令行工具，解压得到 \`DevDock-CLI-${version}/devdock.exe\``,
+  '',
+  '完整包（主程序 + CLI）超过 Gitee 单附件 100MB 限制，未上传；需要两者请分别下载上面的两个 zip。',
   ''
 ].join('\n')
 const body = customNotes ? `${downloadNotes}\n${customNotes}` : downloadNotes
@@ -152,23 +153,23 @@ if (capture('git', ['tag', '--list', tag])) {
   console.log(`已创建本地标签 ${tag}`)
 }
 
-const token = process.env.GITEA_TOKEN
+const token = process.env.GITEE_TOKEN
 if (!token) {
-  console.warn('未设置 GITEA_TOKEN，跳过标签推送与 Release 上传')
+  console.warn('未设置 GITEE_TOKEN，跳过标签推送与 Release 上传')
   process.exit(0)
 }
 
-const remote = process.env.GITEA_REMOTE || 'gitea'
+const remote = process.env.GITEE_REMOTE || 'gitee'
 const remoteUrl = capture('git', ['remote', 'get-url', remote])
 const matched = remoteUrl.match(/^(https?):\/\/([^/]+)\/(.+?)(?:\.git)?\/?$/)
 if (!matched) {
-  console.warn(`无法从远程 ${remote} 解析 Gitea 地址：${remoteUrl}`)
+  console.warn(`无法从远程 ${remote} 解析 Gitee 地址：${remoteUrl}`)
   process.exit(0)
 }
 const [, protocol, host, repoPath] = matched
-const repo = process.env.GITEA_REPO || repoPath.replace(/\.git$/, '')
-const base = (process.env.GITEA_URL || `${protocol}://${host}`).replace(/\/$/, '')
-const user = process.env.GITEA_USER || repo.split('/')[0]
+const repo = process.env.GITEE_REPO || repoPath.replace(/\.git$/, '')
+const base = (process.env.GITEE_API || `${protocol}://${host}/api/v5`).replace(/\/$/, '')
+const user = process.env.GITEE_USER || repo.split('/')[0]
 
 const auth = Buffer.from(`${user}:${token}`).toString('base64')
 const pushed = spawnSync('git', ['push', remote, `refs/tags/${tag}`], {
@@ -187,31 +188,36 @@ if (pushed.status !== 0) {
 }
 
 async function api(pathname, init = {}) {
-  return fetch(`${base}/api/v1${pathname}`, {
-    ...init,
-    headers: { Authorization: `token ${token}`, ...(init.headers ?? {}) }
-  })
+  const separator = pathname.includes('?') ? '&' : '?'
+  return fetch(`${base}${pathname}${separator}access_token=${encodeURIComponent(token)}`, init)
 }
 
 try {
-  let response = await api(`/repos/${repo}/releases`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tag_name: tag, name: `DevDock ${tag}`, body })
-  })
-  if (response.status === 409) {
-    response = await api(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
+  let response = await api(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
+  let release
+  if (response.ok) {
+    const found = await response.json()
+    response = await api(`/repos/${repo}/releases/${found.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `DevDock ${tag}`, body, prerelease: false })
+    })
+    if (!response.ok) throw new Error(`更新 Release 失败：${response.status} ${await response.text()}`)
+    release = await response.json()
+  } else {
+    response = await api(`/repos/${repo}/releases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_name: tag, name: `DevDock ${tag}`, body, prerelease: false })
+    })
+    if (!response.ok) throw new Error(`创建 Release 失败：${response.status} ${await response.text()}`)
+    release = await response.json()
   }
-  if (!response.ok) {
-    throw new Error(`创建 Release 失败：${response.status} ${await response.text()}`)
-  }
-  const release = await response.json()
 
-  const assets = await api(`/repos/${repo}/releases/${release.id}/assets`)
-  const existing = assets.ok ? await assets.json() : []
+  const attachments = await api(`/repos/${repo}/releases/${release.id}/attach_files`)
+  const existing = attachments.ok ? await attachments.json() : []
 
   for (const asset of [
-    { file: fullZip, name: basename(fullZip) },
     { file: guiZip, name: basename(guiZip) },
     { file: cliZip, name: basename(cliZip) }
   ]) {
@@ -222,18 +228,18 @@ try {
     const { file, name } = asset
     const old = existing.find((item) => item.name === name)
     if (old) {
-      await api(`/repos/${repo}/releases/${release.id}/assets/${old.id}`, { method: 'DELETE' })
+      await api(`/repos/${repo}/releases/${release.id}/attach_files/${old.id}`, { method: 'DELETE' })
     }
     const form = new FormData()
-    form.append('attachment', new Blob([readFileSync(file)]), name)
-    const upload = await api(
-      `/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
-      { method: 'POST', body: form }
-    )
+    form.append('file', new Blob([readFileSync(file)]), name)
+    const upload = await api(`/repos/${repo}/releases/${release.id}/attach_files`, {
+      method: 'POST',
+      body: form
+    })
     if (!upload.ok) throw new Error(`上传 ${name} 失败：${upload.status} ${await upload.text()}`)
     console.log(`已上传 ${name}`)
   }
-  console.log(`Release ${tag} 已完成：${base}/${repo}/releases/tag/${tag}`)
+  console.log(`Release ${tag} 已完成：${protocol}://${host}/${repo}/releases/tag/${tag}`)
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)
