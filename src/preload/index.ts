@@ -20,12 +20,14 @@ import type {
   RemoveVersionOptions,
   ServiceKind,
   SiteInput,
-  SiteSyncConfig
+  SiteSyncConfig,
+  UpdateInfo
 } from '../shared/types'
 
 const api: DevDockApi = {
   getState: () => ipcRenderer.invoke('app:get-state'),
   getInfo: () => ipcRenderer.invoke('app:info'),
+  checkUpdate: (): Promise<UpdateInfo> => ipcRenderer.invoke('app:check-update'),
   start: (kind: ServiceKind) => ipcRenderer.invoke('service:start', kind),
   startVersion: (kind: ServiceKind, version: string) =>
     ipcRenderer.invoke('service:start-version', kind, version),

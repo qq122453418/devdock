@@ -16,13 +16,15 @@ import type {
   OpenTarget,
   PreferencesState,
   ServiceKind,
-  ThemeMode
+  ThemeMode,
+  UpdateInfo
 } from '../../shared/types'
 
 const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
 
 const state = ref<AppState | null>(null)
 const info = ref<AppInfo | null>(null)
+const update = ref<UpdateInfo | null>(null)
 const aboutOpen = ref(false)
 const settingsOpen = ref(false)
 const aiOpen = ref(false)
@@ -390,6 +392,10 @@ watch(logText, async () => {
   if (stick && el) el.scrollTop = el.scrollHeight
 })
 
+function openUpdate(): void {
+  if (update.value?.url) void window.api.openUrl(update.value.url)
+}
+
 onMounted(() => {
   void refresh()
   void loadConfig()
@@ -398,6 +404,12 @@ onMounted(() => {
     .getInfo()
     .then((value) => {
       info.value = value
+    })
+    .catch(() => undefined)
+  void window.api
+    .checkUpdate()
+    .then((value) => {
+      if (value.hasUpdate) update.value = value
     })
     .catch(() => undefined)
   unsubscribe = window.api.onDownload((progress) => {
@@ -429,6 +441,14 @@ onBeforeUnmount(() => {
       </div>
       <div class="top-actions">
         <button class="ghost version" @click="aboutOpen = true">v{{ info?.version ?? '—' }}</button>
+        <button
+          v-if="update"
+          class="ghost update-badge"
+          :title="`发现新版本 v${update.latest}，点击查看`"
+          @click="openUpdate"
+        >
+          ↑ v{{ update.latest }}
+        </button>
         <button :disabled="busyAll" @click="startAllServices">{{ busyAll ? '启动中…' : '启动全部' }}</button>
         <button @click="settingsOpen = true">设置</button>
         <button @click="aiOpen = true">AI 接入</button>
@@ -796,6 +816,20 @@ button.tiny {
 
 .version:hover:not(:disabled) {
   color: var(--text);
+}
+
+.update-badge {
+  font-size: 11.5px;
+  color: var(--accent);
+  padding: 5px 9px;
+  border-color: rgba(61, 220, 151, 0.45);
+  background: rgba(61, 220, 151, 0.08);
+}
+
+.update-badge:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: rgba(61, 220, 151, 0.7);
+  background: rgba(61, 220, 151, 0.16);
 }
 
 .modal-mask {

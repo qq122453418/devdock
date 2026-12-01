@@ -34,6 +34,7 @@ import {
 import { resolveConfirmation, setConfirmationNotifier } from './services/control-confirm'
 import { controlServerInfo } from './services/control-server'
 import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
+import { checkUpdate } from './services/update-check'
 import type {
   AiConfirmationDecision,
   AiPreset,
@@ -226,6 +227,8 @@ export function registerIpc(): void {
     chrome: process.versions.chrome,
     node: process.versions.node
   }))
+
+  ipcMain.handle('app:check-update', () => checkUpdate())
 
   ipcMain.handle('service:start', async (_event, kind: unknown) => {
     if (!isKind(kind)) throw new Error('未知服务类型')

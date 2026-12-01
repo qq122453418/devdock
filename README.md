@@ -23,6 +23,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf，手改内容保留
 - 全局命令：把 `php` / `mysql` 加入当前用户 PATH，切换默认版本自动跟随
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
+- 更新提示：启动时检查 Gitee 最新版本，有新版本时在版本号旁显示提示，点击打开发布页
 - 命令行与 AI：本地控制服务、CLI、MCP 接入
 
 ## 命令行（CLI）

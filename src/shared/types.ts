@@ -67,6 +67,14 @@ export interface AppInfo {
   node: string
 }
 
+/** 更新检查结果；检查失败时按无更新处理 */
+export interface UpdateInfo {
+  current: string
+  latest: string
+  url: string
+  hasUpdate: boolean
+}
+
 export interface MysqlOverview {
   installed: boolean
   running: boolean
@@ -475,6 +483,7 @@ export interface AppConfig {
 export interface DevDockApi {
   getState(): Promise<AppState>
   getInfo(): Promise<AppInfo>
+  checkUpdate(): Promise<UpdateInfo>
   start(kind: ServiceKind): Promise<AppState>
   startVersion(kind: ServiceKind, version: string): Promise<AppState>
   stopVersion(kind: ServiceKind, version: string): Promise<AppState>
