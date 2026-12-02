@@ -64,7 +64,8 @@
       ]
     },
     "portable": {
-      "artifactName": "DevDock-${version}.exe"
+      "artifactName": "DevDock-${version}.exe",
+      "splashImage": "build/splash.bmp"
     }
   }
 }

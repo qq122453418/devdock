@@ -7,7 +7,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 ## 快速开始
 
 1. 从 Release 下载：图形界面 `DevDock-<version>-gui-win-x64.zip`；命令行工具 `DevDock-CLI-<version>-win-x64.zip`。完整包（主程序 + CLI）超过 Gitee 单附件 100MB 限制，未上传，需要两者请分别下载。
-2. 解压后把目录放到有写权限的位置，双击 `DevDock.exe`。首次会在同级创建 `DevDock-Data/` 存放运行时、配置、站点与日志；放在 U 盘即为便携版。
+2. 解压后把目录放到有写权限的位置，双击 `DevDock.exe`。首次会在同级创建 `DevDock-Data/` 存放运行时、配置、站点与日志；放在 U 盘即为便携版。便携版每次启动需要先解压运行文件，会先显示启动画面，请稍候几秒。
 3. 在界面里下载或导入 Nginx / PHP / MySQL / Redis。应用不内置运行时，首次需要联网。
 4. 点顶栏「启动全部」，或在各服务行里单独启动。
 
