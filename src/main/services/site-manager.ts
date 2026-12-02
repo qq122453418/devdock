@@ -294,6 +294,8 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
 
   const id = input.id ?? randomUUID()
   const previous = settings.sites.find((item) => item.id === id)
+  // 带 id 但站点不存在时直接报错，避免 AI / 脚本误以为更新成功却什么都没写
+  if (input.id && !previous) throw new Error(`站点不存在：${input.id}`)
   const site: SiteConfig = {
     id,
     name,
