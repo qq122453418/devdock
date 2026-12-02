@@ -190,6 +190,10 @@ async function copy(text: string, message: string): Promise<void> {
   }
 }
 
+function closeCreated(): void {
+  created.value = null
+}
+
 function copyMcp(): void {
   if (!created.value || !state.value?.mcpUrl) return
   const config = {
@@ -355,17 +359,23 @@ onMounted(() => void load())
               {{ creating ? '创建中…' : '创建 token' }}
             </button>
           </section>
-
-          <section v-if="created" class="group created-box">
-            <h3>「{{ created.info.name }}」的 token（只显示一次）</h3>
-            <code class="secret">{{ created.token }}</code>
-            <div class="end-row">
-              <button class="ghost tiny" @click="copy(created.token, 'token 已复制')">复制 token</button>
-              <button class="ghost tiny" @click="copyMcp">复制 MCP 配置</button>
-            </div>
-            <p class="hint warn">关闭本页后无法再查看明文；丢失只能收回后重新创建。</p>
-          </section>
         </template>
+      </div>
+    </div>
+
+    <div v-if="created" class="token-modal-mask">
+      <div class="token-modal">
+        <h2>「{{ created.info.name }}」的 token</h2>
+        <p class="token-modal-sub">只显示一次；关闭后无法再查看明文。</p>
+        <div class="token-modal-body">
+          <code class="secret">{{ created.token }}</code>
+          <p class="hint warn">请立即复制 token 或 MCP 配置；丢失只能收回后重新创建。</p>
+        </div>
+        <div class="token-modal-foot">
+          <button class="ghost tiny" @click="copy(created.token, 'token 已复制')">复制 token</button>
+          <button class="ghost tiny" @click="copyMcp">复制 MCP 配置</button>
+          <button class="primary tiny" @click="closeCreated">我已保存，关闭</button>
+        </div>
       </div>
     </div>
   </div>
@@ -595,8 +605,57 @@ onMounted(() => void load())
   margin-top: 12px;
 }
 
-.created-box {
-  border-color: #2b6b46;
+.token-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(6, 8, 12, 0.78);
+}
+
+.token-modal {
+  width: 560px;
+  max-width: calc(100vw - 48px);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border: 1px solid #2b6b46;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.token-modal h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.token-modal-sub {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.token-modal-body {
+  margin: 14px 0;
+}
+
+.token-modal .secret {
+  background: var(--code-bg);
+}
+
+.token-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.token-modal-foot .primary {
+  margin-top: 0;
 }
 
 .secret {
