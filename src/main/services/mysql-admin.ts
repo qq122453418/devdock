@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { dialog } from 'electron'
 import { getMysqlPassword, getSettings, setMysqlPassword } from '../store'
 import { homeDir } from '../paths'
-import { isInstalled, resolveActive, versionDir } from './runtime-manager'
+import { compareVersions, isInstalled, resolveActive, versionDir } from './runtime-manager'
 import { manager, readPrefixedLogs } from './process-manager'
 import type {
   CreateAccountInput,
@@ -267,7 +267,11 @@ export async function selectMysql(version: string): Promise<MysqlOverview> {
 /** 修改 root 密码；用传入的当前密码连接，成功后同步到 settings（空串表示清空密码） */
 export async function setRootPassword(currentPassword: string, newPassword: string): Promise<void> {
   const connection = requireRunning()
-  const sql = `ALTER USER 'root'@'localhost' IDENTIFIED BY ${quote(newPassword)}`
+  // ALTER USER 从 5.7.6 才有；5.6 及更早用 SET PASSWORD，空串同样可用于清空
+  const sql =
+    compareVersions(connection.version, '5.7.6') < 0
+      ? `SET PASSWORD FOR 'root'@'localhost' = PASSWORD(${quote(newPassword)})`
+      : `ALTER USER 'root'@'localhost' IDENTIFIED BY ${quote(newPassword)}`
   const result = await exec(
     mysqlExe(connection.version),
     clientArgs(connection.port, ['-e', sql]),
