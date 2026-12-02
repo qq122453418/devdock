@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { askConfirm } from './confirm'
 import type {
   CreateAccountInput,
   MysqlAccount,
@@ -170,7 +171,7 @@ async function submitAccount(): Promise<void> {
 }
 
 async function removeAccount(account: MysqlAccount): Promise<void> {
-  if (!window.confirm(`删除账号 ${account.user}@${account.host}？`)) return
+  if (!(await askConfirm(`删除账号 ${account.user}@${account.host}？`))) return
   const done = await action(
     () => window.api.mysqlDropAccount(account.user, account.host),
     '账号已删除'
@@ -184,7 +185,7 @@ async function submitPassword(): Promise<void> {
     error.value = '请输入当前 root 密码'
     return
   }
-  if (clearing && !window.confirm('确认清空 root 密码？清空后本机任何程序都可以用 root 无密码连接。')) {
+  if (clearing && !(await askConfirm('确认清空 root 密码？清空后本机任何程序都可以用 root 无密码连接。', { danger: true, okText: '清空' }))) {
     return
   }
   if (!clearing) {

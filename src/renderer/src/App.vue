@@ -4,6 +4,7 @@ import ServiceCard from './components/ServiceCard.vue'
 import ServiceConfigPanel from './components/ServiceConfigPanel.vue'
 import MySqlPanel from './components/MySqlPanel.vue'
 import MongoPanel from './components/MongoPanel.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
@@ -574,6 +575,7 @@ onBeforeUnmount(() => {
     />
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
+    <ConfirmDialog />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />
     <AiPanel v-if="aiOpen" @close="aiOpen = false" @toast="showToast" />
     <SettingsPanel

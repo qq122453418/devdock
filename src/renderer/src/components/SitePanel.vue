@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { askConfirm } from './confirm'
 import { REWRITE_PRESETS, presetBlock } from '../../../shared/rewrite'
 import { defaultSyncConfig, normalizeSyncConfig } from '../../../shared/sync'
 import { defaultIndexFiles } from '../../../shared/site'
@@ -327,7 +328,7 @@ async function submit(): Promise<void> {
 async function remove(id: string): Promise<void> {
   const site = state.value?.sites.find((item) => item.id === id)
   if (!site) return
-  if (!window.confirm(`删除站点「${site.name}」？不会删除站点目录与文件。`)) return
+  if (!(await askConfirm(`删除站点「${site.name}」？不会删除站点目录与文件。`, { danger: true, okText: '删除' }))) return
   const done = await action(() => window.api.sitesRemove(id), '站点已删除')
   if (done && editingId.value === id) {
     showForm.value = false
@@ -452,7 +453,7 @@ async function applyHosts(): Promise<void> {
 }
 
 async function restoreHosts(): Promise<void> {
-  if (!window.confirm('用最近的 hosts 备份覆盖当前 hosts？')) return
+  if (!(await askConfirm('用最近的 hosts 备份覆盖当前 hosts？'))) return
   await action(() => window.api.sitesRestoreHosts(), 'hosts 已恢复')
 }
 
