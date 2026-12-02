@@ -217,7 +217,7 @@ onMounted(() => void load())
       <header class="panel-head">
         <div>
           <h2>AI 接入</h2>
-          <p>给 CLI / 脚本 / AI 客户端发放受限 token；危险操作需要你在窗口中确认</p>
+          <p>给 CLI / 脚本 / AI 客户端发放受限 token；危险操作会自动唤起窗口确认</p>
         </div>
         <button class="ghost" @click="emit('close')">关闭</button>
       </header>

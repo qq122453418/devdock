@@ -1,4 +1,4 @@
-import { app, ipcMain, dialog, shell, clipboard, BrowserWindow } from 'electron'
+import { app, ipcMain, dialog, shell, clipboard, BrowserWindow, Notification } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { getSettings, setPreferences, takeNotice } from './store'
 import { dispatch } from './commands'
@@ -45,6 +45,7 @@ import {
 } from './services/mongo-admin'
 import type {
   AiConfirmationDecision,
+  AiConfirmationRequest,
   AiPreset,
   AiState,
   AiTrustedMode,
@@ -158,6 +159,54 @@ function broadcastProgress(progress: DownloadProgress): void {
   }
 }
 
+const flashingWindows = new WeakSet<BrowserWindow>()
+const activeNotifications = new Set<Notification>()
+
+/** 把 DevDock 从最小化 / 托盘唤到前台，并让任务栏闪烁直到用户聚焦 */
+function focusForConfirmation(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  const wasFocused = win.isFocused()
+  if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
+  app.focus({ steal: true })
+  win.focus()
+  win.moveTop()
+  if (!wasFocused && !flashingWindows.has(win)) {
+    flashingWindows.add(win)
+    win.flashFrame(true)
+    win.once('focus', () => {
+      flashingWindows.delete(win)
+      win.flashFrame(false)
+    })
+  }
+  // 聚焦成功时立即停止闪烁；聚焦失败则保留闪烁提醒
+  if (win.isFocused()) {
+    flashingWindows.delete(win)
+    win.flashFrame(false)
+  }
+}
+
+/** 窗口在托盘或后台时补一条系统通知，点击通知回到确认窗口；通知失败不能影响窗口内确认 */
+function notifyConfirmation(request: AiConfirmationRequest, win: BrowserWindow): void {
+  try {
+    if (!Notification.isSupported()) return
+    const notice = new Notification({
+      title: 'DevDock 需要确认',
+      body: `「${request.tokenLabel}」请求执行 ${request.command}`
+    })
+    activeNotifications.add(notice)
+    notice.on('click', () => {
+      activeNotifications.delete(notice)
+      focusForConfirmation(win)
+    })
+    notice.on('close', () => activeNotifications.delete(notice))
+    notice.on('failed', () => activeNotifications.delete(notice))
+    notice.show()
+  } catch {
+    // 系统通知不可用时，仍由窗口内确认弹窗兜底
+  }
+}
+
 function aiState(): AiState {
   const info = controlServerInfo()
   const tokens = listTokens()
@@ -173,10 +222,22 @@ const AI_PRESETS: AiPreset[] = ['readonly', 'standard', 'trusted']
 
 export function registerIpc(): void {
   setConfirmationNotifier((request) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isVisible()) win.show()
-      win.webContents.send('ai:confirmation', request)
+    const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed())
+    const primary = windows[0]
+    const needAttention = Boolean(primary && !primary.isFocused())
+    for (const win of windows) {
+      try {
+        focusForConfirmation(win)
+      } catch {
+        // 唤起失败仍要继续发送确认弹窗
+      }
+      try {
+        win.webContents.send('ai:confirmation', request)
+      } catch {
+        // 单个窗口异常不影响其他窗口的确认弹窗
+      }
     }
+    if (primary && needAttention) notifyConfirmation(request, primary)
   })
 
   onJobProgress((job) => {
