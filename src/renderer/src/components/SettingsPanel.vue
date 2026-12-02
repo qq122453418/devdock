@@ -99,21 +99,41 @@ async function toggleCommand(kind: GlobalCommandKind, event: Event): Promise<voi
   }
 }
 
-async function savePref(patch: Partial<AppPreferences>): Promise<void> {
+async function savePref(patch: Partial<AppPreferences>, message = '设置已保存'): Promise<boolean> {
   error.value = ''
   try {
     pref.value = await window.api.updatePreferences(patch)
     applyTheme(pref.value.theme)
-    emit('toast', '设置已保存', 'ok')
+    if (message) emit('toast', message, 'ok')
+    return true
   } catch (err) {
     error.value = humanize(err)
     void load()
+    return false
   }
 }
 
 function togglePref(key: 'closeToTray' | 'autoStart', event: Event): void {
   const checked = (event.target as HTMLInputElement).checked
   void savePref({ [key]: checked } as Partial<AppPreferences>)
+}
+
+async function saveControlPort(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const port = Number(input.value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    emit('toast', '控制服务端口需为 1–65535 的整数', 'err')
+    input.value = pref.value ? String(pref.value.controlPort) : ''
+    return
+  }
+  if (port === pref.value?.controlPort) return
+  if (!(await savePref({ controlPort: port }, ''))) return
+  const active = pref.value?.controlPortActive ?? 0
+  if (active && active !== port) {
+    emit('toast', `端口 ${port} 已被占用，本次实际使用 ${active}`, 'err')
+  } else {
+    emit('toast', `控制服务端口已切换为 ${port}`, 'ok')
+  }
 }
 
 async function save(): Promise<void> {
@@ -187,6 +207,24 @@ onMounted(() => void load())
               pref?.autoStartRegistered ? '已注册' : '未注册'
             }}
           </p>
+          <section class="group">
+            <h3>本地控制服务</h3>
+            <label class="field">
+              <span>端口（CLI / MCP）</span>
+              <input
+                type="number"
+                min="1"
+                max="65535"
+                :value="pref?.controlPort"
+                @change="saveControlPort"
+              />
+            </label>
+            <p class="hint">
+              默认 3210，修改后立即重启控制服务；当前实际端口：{{
+                pref?.controlPortActive || '未启动'
+              }}。端口被占用时会临时改用随机端口。
+            </p>
+          </section>
           <p class="hint">窗口尺寸会自动记忆，下次启动恢复上次大小。</p>
         </template>
 

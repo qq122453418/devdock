@@ -118,7 +118,8 @@ const DEFAULTS: Settings = {
     closeToTray: true,
     autoStart: false,
     autoStartServices: { nginx: false, php: false, mysql: false, redis: false, mongodb: false },
-    theme: 'dark'
+    theme: 'dark',
+    controlPort: 3210
   },
   config: DEFAULT_CONFIG,
   catalogCache: {},
@@ -172,6 +173,11 @@ function normalizeAutoStartServices(raw: unknown): Record<ServiceKind, boolean> 
     redis: value.redis === true,
     mongodb: value.mongodb === true
   }
+}
+
+function normalizeControlPort(raw: unknown, fallback: number): number {
+  const port = Number(raw)
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : fallback
 }
 
 function normalizePhpPorts(raw: unknown): Record<string, number> {
@@ -466,7 +472,8 @@ export function getSettings(): Settings {
             typeof prefs.closeToTray === 'boolean' ? prefs.closeToTray : DEFAULTS.preferences.closeToTray,
           autoStart: typeof prefs.autoStart === 'boolean' ? prefs.autoStart : DEFAULTS.preferences.autoStart,
           autoStartServices: normalizeAutoStartServices(prefs.autoStartServices),
-          theme: prefs.theme === 'light' ? 'light' : 'dark'
+          theme: prefs.theme === 'light' ? 'light' : 'dark',
+          controlPort: normalizeControlPort(prefs.controlPort, DEFAULTS.preferences.controlPort)
         },
         config: normalizeConfig(raw.config),
         window: normalizeWindow(raw.window)
@@ -678,13 +685,17 @@ export function clearPhpPorts(): void {
 
 export function setPreferences(patch: Partial<AppPreferences>): AppPreferences {
   const settings = getSettings()
-  settings.preferences = {
+  const merged = {
     ...settings.preferences,
     ...patch,
     autoStartServices: normalizeAutoStartServices({
       ...settings.preferences.autoStartServices,
       ...(patch.autoStartServices ?? {})
     })
+  }
+  settings.preferences = {
+    ...merged,
+    controlPort: normalizeControlPort(merged.controlPort, settings.preferences.controlPort)
   }
   persist()
   return settings.preferences

@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { app } from 'electron'
 import { controlFile, homeDir } from '../paths'
+import { getSettings, setNotice } from '../store'
 import { registerAllCommands, dispatch } from '../commands'
 import { allScopes, isTrustedSession, resolveToken, type AuthIdentity } from './control-auth'
 import { cancelPendingConfirmations, requestConfirmation } from './control-confirm'
@@ -236,12 +237,24 @@ function writeControlFile(value: ControlFile): void {
   writeFileSync(controlFile, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
 }
 
-/** 启动本地控制服务：只绑 127.0.0.1，端口随机，启动后写 config/control.json */
+function listenOn(httpServer: Server, port: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onError = (error: Error): void => reject(error)
+    httpServer.once('error', onError)
+    httpServer.listen(port, '127.0.0.1', () => {
+      httpServer.off('error', onError)
+      resolve()
+    })
+  })
+}
+
+/** 启动本地控制服务：只绑 127.0.0.1，优先使用设置里的固定端口，启动后写 config/control.json */
 export async function startControlServer(): Promise<ControlFile> {
   if (server && info) return info
   registerAllCommands()
   const startedAt = Date.now()
   const token = randomBytes(32).toString('hex')
+  const preferredPort = getSettings().preferences.controlPort
   const httpServer = createServer((req, res) => {
     void handler(req, res).catch((error: unknown) => {
       if (!res.headersSent) {
@@ -251,13 +264,14 @@ export async function startControlServer(): Promise<ControlFile> {
       }
     })
   })
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', reject)
-    httpServer.listen(0, '127.0.0.1', () => {
-      httpServer.off('error', reject)
-      resolve()
-    })
-  })
+  let fallback = false
+  try {
+    await listenOn(httpServer, preferredPort)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+    await listenOn(httpServer, 0)
+    fallback = true
+  }
   const address = httpServer.address()
   const port = typeof address === 'object' && address ? address.port : 0
   if (!port) {
@@ -274,7 +288,16 @@ export async function startControlServer(): Promise<ControlFile> {
   }
   writeControlFile(info)
   server = httpServer
+  if (fallback) {
+    setNotice(`控制服务端口 ${preferredPort} 已被占用，本次改用 ${port}；可在设置中修改控制服务端口`)
+  }
   return info
+}
+
+/** 端口设置变更后重启控制服务；端口未变化时不会调用 */
+export async function restartControlServer(): Promise<ControlFile> {
+  stopControlServer()
+  return startControlServer()
 }
 
 /** 退出前关闭服务并清理 control.json，避免 CLI 连到已退出的端口 */

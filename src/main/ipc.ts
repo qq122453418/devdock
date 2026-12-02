@@ -32,7 +32,7 @@ import {
   trustedState
 } from './services/control-auth'
 import { resolveConfirmation, setConfirmationNotifier } from './services/control-confirm'
-import { controlServerInfo } from './services/control-server'
+import { controlServerInfo, restartControlServer } from './services/control-server'
 import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
 import { checkUpdate } from './services/update-check'
 import {
@@ -127,6 +127,15 @@ function isPreferencePatch(value: unknown): value is Partial<AppPreferences> {
   if (patch.closeToTray !== undefined && typeof patch.closeToTray !== 'boolean') return false
   if (patch.autoStart !== undefined && typeof patch.autoStart !== 'boolean') return false
   if (patch.theme !== undefined && patch.theme !== 'dark' && patch.theme !== 'light') return false
+  if (
+    patch.controlPort !== undefined &&
+    (typeof patch.controlPort !== 'number' ||
+      !Number.isInteger(patch.controlPort) ||
+      patch.controlPort < 1 ||
+      patch.controlPort > 65535)
+  ) {
+    return false
+  }
   if (patch.autoStartServices !== undefined) {
     if (!patch.autoStartServices || typeof patch.autoStartServices !== 'object') return false
     const map = patch.autoStartServices as Record<string, unknown>
@@ -138,7 +147,8 @@ function isPreferencePatch(value: unknown): value is Partial<AppPreferences> {
 async function preferencesState(): Promise<PreferencesState> {
   return {
     ...getSettings().preferences,
-    autoStartRegistered: await isAutoStartEnabled()
+    autoStartRegistered: await isAutoStartEnabled(),
+    controlPortActive: controlServerInfo()?.port ?? 0
   }
 }
 
@@ -596,10 +606,20 @@ export function registerIpc(): void {
 
   ipcMain.handle('app:update-preferences', async (_event, patch: unknown) => {
     if (!isPreferencePatch(patch)) throw new Error('参数错误')
+    const previousPort = getSettings().preferences.controlPort
     if (typeof patch.autoStart === 'boolean') {
       await setAutoStart(patch.autoStart)
     }
     setPreferences(patch)
+    if (typeof patch.controlPort === 'number' && patch.controlPort !== previousPort) {
+      try {
+        await restartControlServer()
+      } catch (error) {
+        throw new Error(
+          `控制服务重启失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
     return preferencesState()
   })
 

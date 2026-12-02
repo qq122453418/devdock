@@ -182,6 +182,7 @@ onMounted(() => void load())
             </p>
             <p class="hint">RPC：<code>{{ state.url || '未启动' }}</code></p>
             <p class="hint">MCP：<code>{{ state.mcpUrl || '未启动' }}</code></p>
+            <p class="hint">端口可在「设置 → 常规」修改；端口被占用时本次会改用随机端口。</p>
           </section>
 
           <section class="group">

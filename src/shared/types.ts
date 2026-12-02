@@ -237,11 +237,15 @@ export interface AppPreferences {
   /** DevDock 启动时自动拉起哪些服务 */
   autoStartServices: Record<ServiceKind, boolean>
   theme: ThemeMode
+  /** 本地控制服务端口（CLI / MCP），默认 3210；被占用时运行期回退随机端口 */
+  controlPort: number
 }
 
 export interface PreferencesState extends AppPreferences {
   /** 注册表里实际是否已注册开机自启 */
   autoStartRegistered: boolean
+  /** 控制服务当前实际监听端口；0 表示未启动 */
+  controlPortActive: number
 }
 
 export type GlobalCommandKind = 'php' | 'mysql'
