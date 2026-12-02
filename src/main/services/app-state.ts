@@ -5,13 +5,14 @@ import { writeNginxConf } from './config-generator'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
 import { ensureRedisPorts } from './redis-ports'
+import { ensureMongoPorts } from './mongo-ports'
 import { syncGlobalCommands } from './env-path'
 import { catalogFetchedAt, catalogOf, listInstalled, resolveActive } from './runtime-manager'
 import type { AppState, ServiceKind } from '../../shared/types'
 
 /** 主界面 / system.status 共用的完整状态快照 */
 export async function buildState(): Promise<AppState> {
-  const { ports, phpPorts, mysqlPorts, redisPorts } = getSettings()
+  const { ports, phpPorts, mysqlPorts, redisPorts, mongoPorts } = getSettings()
   return {
     homeDir,
     runtimeDir,
@@ -21,30 +22,35 @@ export async function buildState(): Promise<AppState> {
     phpPorts: { ...phpPorts },
     mysqlPorts: { ...mysqlPorts },
     redisPorts: { ...redisPorts },
+    mongoPorts: { ...mongoPorts },
     active: {
       nginx: resolveActive('nginx'),
       php: resolveActive('php'),
       mysql: resolveActive('mysql'),
-      redis: resolveActive('redis')
+      redis: resolveActive('redis'),
+      mongodb: resolveActive('mongodb')
     },
     services: await manager.getStatuses(),
     installed: {
       nginx: listInstalled('nginx'),
       php: listInstalled('php'),
       mysql: listInstalled('mysql'),
-      redis: listInstalled('redis')
+      redis: listInstalled('redis'),
+      mongodb: listInstalled('mongodb')
     },
     catalog: {
       nginx: catalogOf('nginx'),
       php: catalogOf('php'),
       mysql: catalogOf('mysql'),
-      redis: catalogOf('redis')
+      redis: catalogOf('redis'),
+      mongodb: catalogOf('mongodb')
     },
     catalogFetchedAt: {
       nginx: catalogFetchedAt('nginx'),
       php: catalogFetchedAt('php'),
       mysql: catalogFetchedAt('mysql'),
-      redis: catalogFetchedAt('redis')
+      redis: catalogFetchedAt('redis'),
+      mongodb: catalogFetchedAt('mongodb')
     }
   }
 }
@@ -63,6 +69,10 @@ export async function refreshAfterInstall(kind: ServiceKind): Promise<void> {
   }
   if (kind === 'redis') {
     await ensureRedisPorts()
+    return
+  }
+  if (kind === 'mongodb') {
+    await ensureMongoPorts()
     return
   }
   if (kind !== 'php') return

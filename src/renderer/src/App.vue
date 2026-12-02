@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ServiceCard from './components/ServiceCard.vue'
 import ServiceConfigPanel from './components/ServiceConfigPanel.vue'
 import MySqlPanel from './components/MySqlPanel.vue'
+import MongoPanel from './components/MongoPanel.vue'
 import SitePanel from './components/SitePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
@@ -20,7 +21,7 @@ import type {
   UpdateInfo
 } from '../../shared/types'
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 const state = ref<AppState | null>(null)
 const info = ref<AppInfo | null>(null)
@@ -30,6 +31,7 @@ const settingsOpen = ref(false)
 const aiOpen = ref(false)
 const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
+const mongoOpen = ref(false)
 const siteOpen = ref(false)
 const configOpen = ref(false)
 const configKind = ref<ServiceKind>('nginx')
@@ -77,13 +79,19 @@ const cards = computed(() => {
           ? snapshot.mysqlPorts
           : kind === 'redis'
             ? snapshot.redisPorts
-            : {},
+            : kind === 'mongodb'
+              ? snapshot.mongoPorts
+              : {},
     defaultVersion: snapshot.active[kind]
   }))
 })
 
 function label(kind: ServiceKind): string {
-  return kind === 'php' ? 'PHP' : kind === 'mysql' ? 'MySQL' : kind === 'redis' ? 'Redis' : 'Nginx'
+  if (kind === 'php') return 'PHP'
+  if (kind === 'mysql') return 'MySQL'
+  if (kind === 'redis') return 'Redis'
+  if (kind === 'mongodb') return 'MongoDB'
+  return 'Nginx'
 }
 
 function humanize(error: unknown): string {
@@ -173,6 +181,15 @@ async function manageMysql(version: string): Promise<void> {
   }
 }
 
+async function manageMongo(version: string): Promise<void> {
+  try {
+    await window.api.mongoSelect(version)
+    mongoOpen.value = true
+  } catch (error) {
+    showToast(humanize(error), 'err')
+  }
+}
+
 async function respondConfirmation(decision: AiConfirmationDecision): Promise<void> {
   const current = confirmation.value
   if (!current) return
@@ -236,7 +253,13 @@ async function downloadManual(kind: ServiceKind, version: string): Promise<void>
   const pattern = kind === 'mysql' ? /^\d+\.\d+\.\d+(?:\.\d+)?$/ : /^\d+\.\d+\.\d+$/
   if (!pattern.test(value)) {
     const example =
-      kind === 'mysql' ? '版本号格式应为 x.y.z 或 x.y.z.w，例如 9.7.4.1' : kind === 'redis' ? '版本号格式应为 x.y.z，例如 8.10.3' : '版本号格式应为 x.y.z，例如 8.0.46'
+      kind === 'mysql'
+        ? '版本号格式应为 x.y.z 或 x.y.z.w，例如 9.7.4.1'
+        : kind === 'redis'
+          ? '版本号格式应为 x.y.z，例如 8.10.3'
+          : kind === 'mongodb'
+            ? '版本号格式应为 x.y.z，例如 8.2.12'
+            : '版本号格式应为 x.y.z，例如 8.0.46'
     showToast(example, 'err')
     return
   }
@@ -265,7 +288,14 @@ async function loadPreferences(): Promise<void> {
 }
 
 const autoStartServices = computed<Record<ServiceKind, boolean>>(
-  () => pref.value?.autoStartServices ?? { nginx: false, php: false, mysql: false, redis: false }
+  () =>
+    pref.value?.autoStartServices ?? {
+      nginx: false,
+      php: false,
+      mysql: false,
+      redis: false,
+      mongodb: false
+    }
 )
 
 async function toggleServiceAutoStart(kind: ServiceKind, enabled: boolean): Promise<void> {
@@ -485,7 +515,7 @@ onBeforeUnmount(() => {
           @activate="(version) => activateVersion(card.kind, version)"
           @start-version="(version) => startVersion(card.kind, version)"
           @stop-version="(version) => stopVersion(card.kind, version)"
-          @manage="manageMysql"
+          @manage="(version) => (card.kind === 'mongodb' ? manageMongo(version) : manageMysql(version))"
           @settings="openServiceConfig(card.kind)"
           @settings-version="(version) => openServiceConfig(card.kind, version)"
           @remove-version="(version) => askRemoveVersion(card.kind, version)"
@@ -543,6 +573,7 @@ onBeforeUnmount(() => {
       @config="applyConfig"
     />
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
+    <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />
     <AiPanel v-if="aiOpen" @close="aiOpen = false" @toast="showToast" />
     <SettingsPanel
@@ -566,6 +597,10 @@ onBeforeUnmount(() => {
           <label v-else-if="removeTarget.kind === 'redis'" class="confirm-check">
             <input v-model="removeData" type="checkbox" />
             同时删除 Redis 数据（data/redis/{{ removeTarget.version }}，不可恢复）
+          </label>
+          <label v-else-if="removeTarget.kind === 'mongodb'" class="confirm-check">
+            <input v-model="removeData" type="checkbox" />
+            同时删除 MongoDB 数据（data/mongodb/{{ removeTarget.version }}，不可恢复）
           </label>
           <p v-else class="confirm-note">站点文件与数据库数据不会删除。</p>
           <div class="confirm-foot">

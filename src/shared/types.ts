@@ -1,4 +1,4 @@
-export type ServiceKind = 'php' | 'mysql' | 'nginx' | 'redis'
+export type ServiceKind = 'php' | 'mysql' | 'nginx' | 'redis' | 'mongodb'
 
 export interface CatalogItem {
   version: string
@@ -25,7 +25,7 @@ export interface ServiceStatus {
   port: number
   version: string
   startedAt?: number
-  /** PHP / MySQL / Redis 多版本实例；Nginx 为空 */
+  /** PHP / MySQL / Redis / MongoDB 多版本实例；Nginx 为空 */
   instances?: ServiceInstance[]
 }
 
@@ -38,6 +38,7 @@ export interface AppState {
   phpPorts: Record<string, number>
   mysqlPorts: Record<string, number>
   redisPorts: Record<string, number>
+  mongoPorts: Record<string, number>
   active: Record<ServiceKind, string>
   services: ServiceStatus[]
   installed: Record<ServiceKind, string[]>
@@ -113,6 +114,26 @@ export interface MysqlQueryResult {
 export interface MysqlLogs {
   error: string
   slow: string
+}
+
+/** MongoDB 管理面板状态 */
+export interface MongoOverview {
+  installed: boolean
+  running: boolean
+  port: number
+  version: string
+  reachable: boolean
+}
+
+export interface MongoCollectionInfo {
+  name: string
+  count: number
+}
+
+/** 文档以 JSON 字符串返回，界面直接展示 */
+export interface MongoDocuments {
+  documents: string[]
+  truncated: boolean
 }
 
 export interface CreateAccountInput {
@@ -456,6 +477,7 @@ export interface ReadyTimeoutConfig {
   php: number
   mysql: number
   redis: number
+  mongodb: number
 }
 
 /** 运行阈值：下载、查询、就绪判定、日志与界面轮询 */
@@ -531,6 +553,12 @@ export interface DevDockApi {
   mysqlExport(databases: string[], targetPath?: string): Promise<string>
   mysqlImport(database: string, sourcePath?: string): Promise<string>
   mysqlLogs(): Promise<MysqlLogs>
+  mongoOverview(): Promise<MongoOverview>
+  mongoSelect(version: string): Promise<MongoOverview>
+  mongoDatabases(): Promise<string[]>
+  mongoCollections(database: string): Promise<MongoCollectionInfo[]>
+  mongoDocuments(database: string, collection: string, limit?: number): Promise<MongoDocuments>
+  mongoQuery(database: string, collection: string, filter: string, limit?: number): Promise<MongoDocuments>
   sitesList(): Promise<SitesState>
   sitesSave(input: SiteInput): Promise<SitesState>
   sitesRemove(id: string): Promise<SitesState>

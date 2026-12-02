@@ -89,6 +89,14 @@ const api: DevDockApi = {
   mysqlImport: (database: string, sourcePath?: string) =>
     ipcRenderer.invoke('mysql:import', database, sourcePath),
   mysqlLogs: () => ipcRenderer.invoke('mysql:logs'),
+  mongoOverview: () => ipcRenderer.invoke('mongo:overview'),
+  mongoSelect: (version: string) => ipcRenderer.invoke('mongo:select', version),
+  mongoDatabases: () => ipcRenderer.invoke('mongo:databases'),
+  mongoCollections: (database: string) => ipcRenderer.invoke('mongo:collections', database),
+  mongoDocuments: (database: string, collection: string, limit?: number) =>
+    ipcRenderer.invoke('mongo:documents', database, collection, limit),
+  mongoQuery: (database: string, collection: string, filter: string, limit?: number) =>
+    ipcRenderer.invoke('mongo:query', database, collection, filter, limit),
   sitesList: () => ipcRenderer.invoke('sites:list'),
   sitesSave: (input: SiteInput) => ipcRenderer.invoke('sites:save', input),
   sitesRemove: (id: string) => ipcRenderer.invoke('sites:remove', id),

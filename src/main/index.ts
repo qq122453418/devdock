@@ -15,7 +15,7 @@ import { isInstalled, resolveActive } from './services/runtime-manager'
 import { getSettings, setLastRunning, setNotice, setWindowBounds } from './store'
 import type { ServiceKind } from '../shared/types'
 
-const ALL_KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const ALL_KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 /** CLI / MCP 通过 --background 拉起应用时不抢焦点，只留托盘与本地控制服务 */
 const backgroundMode = process.argv.includes('--background')

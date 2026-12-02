@@ -6,7 +6,7 @@ import { notFound, type CommandDefinition } from './types'
 
 const KIND_PROPERTY = {
   type: 'string' as const,
-  enum: ['nginx', 'php', 'mysql', 'redis'],
+  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb'],
   description: '服务类型'
 }
 
@@ -155,7 +155,7 @@ export const serviceCommands: CommandDefinition<any, any>[] = [
     inputSchema: { type: 'object', properties: {} },
     handler: async (_input: Record<string, never>, ctx) => {
       if (ctx.dryRun) {
-        const kinds = (['nginx', 'php', 'mysql', 'redis'] as ServiceKind[]).filter((kind) =>
+        const kinds = (['nginx', 'php', 'mysql', 'redis', 'mongodb'] as ServiceKind[]).filter((kind) =>
           resolveActive(kind)
         )
         return { dryRun: true, action: 'service.startAll', kinds }

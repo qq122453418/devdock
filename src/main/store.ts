@@ -40,6 +40,8 @@ export interface Settings {
   redisPorts: Record<string, number>
   /** Redis 版本 → 生成参数；未单独配置的版本沿用 config.service.redis */
   redisConfigs: Record<string, RedisConfig>
+  /** MongoDB 版本 → 端口；由分配器维护 */
+  mongoPorts: Record<string, number>
   /** MySQL 版本 → root 密码（明文存于 settings.json） */
   mysqlPasswords: Record<string, string>
   preferences: AppPreferences
@@ -91,7 +93,7 @@ const DEFAULT_CONFIG: AppConfig = {
     dumpTimeoutMin: 10,
     maxRows: 500,
     tablePreviewRows: 100,
-    readyTimeoutSec: { nginx: 20, php: 20, mysql: 60, redis: 10 },
+    readyTimeoutSec: { nginx: 20, php: 20, mysql: 60, redis: 10, mongodb: 20 },
     stopWaitSec: 10,
     certDays: 825,
     logLines: 300,
@@ -101,8 +103,8 @@ const DEFAULT_CONFIG: AppConfig = {
 }
 
 const DEFAULTS: Settings = {
-  ports: { nginx: 80, php: 9000, mysql: 3306, redis: 6379 },
-  active: { nginx: '', php: '', mysql: '', redis: '' },
+  ports: { nginx: 80, php: 9000, mysql: 3306, redis: 6379, mongodb: 27017 },
+  active: { nginx: '', php: '', mysql: '', redis: '', mongodb: '' },
   sites: [],
   phpPorts: {},
   phpConfigs: {},
@@ -110,11 +112,12 @@ const DEFAULTS: Settings = {
   mysqlConfigs: {},
   redisPorts: {},
   redisConfigs: {},
+  mongoPorts: {},
   mysqlPasswords: {},
   preferences: {
     closeToTray: true,
     autoStart: false,
-    autoStartServices: { nginx: false, php: false, mysql: false, redis: false },
+    autoStartServices: { nginx: false, php: false, mysql: false, redis: false, mongodb: false },
     theme: 'dark'
   },
   config: DEFAULT_CONFIG,
@@ -148,6 +151,7 @@ function defaults(): Settings {
     mysqlConfigs: {},
     redisPorts: {},
     redisConfigs: {},
+    mongoPorts: {},
     mysqlPasswords: {},
     preferences: {
       ...DEFAULTS.preferences,
@@ -165,7 +169,8 @@ function normalizeAutoStartServices(raw: unknown): Record<ServiceKind, boolean> 
     nginx: value.nginx === true,
     php: value.php === true,
     mysql: value.mysql === true,
-    redis: value.redis === true
+    redis: value.redis === true,
+    mongodb: value.mongodb === true
   }
 }
 
@@ -196,7 +201,7 @@ function normalizePasswords(raw: unknown): Record<string, string> {
 function normalizeCatalogCache(raw: unknown): Partial<Record<ServiceKind, CatalogCache>> {
   const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const result: Partial<Record<ServiceKind, CatalogCache>> = {}
-  for (const kind of ['nginx', 'php', 'mysql', 'redis'] as ServiceKind[]) {
+  for (const kind of ['nginx', 'php', 'mysql', 'redis', 'mongodb'] as ServiceKind[]) {
     const entry = value[kind] as { items?: unknown; fetchedAt?: unknown } | undefined
     if (!entry || !Array.isArray(entry.items)) continue
     const items: CatalogItem[] = entry.items.flatMap((item) => {
@@ -217,7 +222,7 @@ function normalizeCatalogCache(raw: unknown): Partial<Record<ServiceKind, Catalo
 function normalizeLastRunning(raw: unknown): Partial<Record<ServiceKind, string[]>> {
   const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const result: Partial<Record<ServiceKind, string[]>> = {}
-  for (const kind of ['nginx', 'php', 'mysql', 'redis'] as ServiceKind[]) {
+  for (const kind of ['nginx', 'php', 'mysql', 'redis', 'mongodb'] as ServiceKind[]) {
     const list = value[kind]
     if (!Array.isArray(list)) continue
     const versions = list.filter(
@@ -406,7 +411,8 @@ export function normalizeConfig(raw: unknown): AppConfig {
         nginx: pickNumber(ready.nginx, def.runtime.readyTimeoutSec.nginx, 5, 600),
         php: pickNumber(ready.php, def.runtime.readyTimeoutSec.php, 5, 600),
         mysql: pickNumber(ready.mysql, def.runtime.readyTimeoutSec.mysql, 5, 1800),
-        redis: pickNumber(ready.redis, def.runtime.readyTimeoutSec.redis, 5, 600)
+        redis: pickNumber(ready.redis, def.runtime.readyTimeoutSec.redis, 5, 600),
+        mongodb: pickNumber(ready.mongodb, def.runtime.readyTimeoutSec.mongodb, 5, 600)
       },
       stopWaitSec: pickNumber(runtime.stopWaitSec, def.runtime.stopWaitSec, 1, 120),
       certDays: pickNumber(runtime.certDays, def.runtime.certDays, 1, 3650),
@@ -451,6 +457,7 @@ export function getSettings(): Settings {
         mysqlConfigs: normalizeMysqlConfigs(raw.mysqlConfigs),
         redisPorts: normalizePhpPorts(raw.redisPorts),
         redisConfigs: normalizeRedisConfigs(raw.redisConfigs),
+        mongoPorts: normalizePhpPorts(raw.mongoPorts),
         mysqlPasswords,
         catalogCache: normalizeCatalogCache(raw.catalogCache),
         lastRunning: normalizeLastRunning(raw.lastRunning),
@@ -602,6 +609,27 @@ export function setRedisPorts(next: Record<string, number>): void {
 /** 清空 Redis 端口映射，下次启动 / 生成配置时重新分配 */
 export function clearRedisPorts(): void {
   setRedisPorts({})
+}
+
+export function getMongoPorts(): Record<string, number> {
+  return getSettings().mongoPorts
+}
+
+/** 保存 MongoDB 端口映射；内容不变时不写盘 */
+export function setMongoPorts(next: Record<string, number>): void {
+  const settings = getSettings()
+  const sanitized = normalizePhpPorts(next)
+  const same =
+    Object.keys(settings.mongoPorts).length === Object.keys(sanitized).length &&
+    Object.entries(sanitized).every(([version, port]) => settings.mongoPorts[version] === port)
+  if (same) return
+  settings.mongoPorts = sanitized
+  persist()
+}
+
+/** 清空 MongoDB 端口映射，下次启动 / 生成配置时重新分配 */
+export function clearMongoPorts(): void {
+  setMongoPorts({})
 }
 
 export function getCatalogCache(): Partial<Record<ServiceKind, CatalogCache>> {

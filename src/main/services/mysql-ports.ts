@@ -33,6 +33,7 @@ export async function ensureMysqlPorts(): Promise<Record<string, number>> {
   const used = new Set<number>([80, settings.ports.php, settings.config.service.sslPort])
   for (const site of settings.sites) used.add(site.port)
   for (const port of Object.values(settings.phpPorts)) used.add(port)
+  for (const port of Object.values(settings.mongoPorts)) used.add(port)
 
   const map: Record<string, number> = {}
   for (const version of installed) {

@@ -11,14 +11,16 @@ import {
   setNotice,
   setPhpPorts,
   setMysqlPorts,
-  setRedisPorts
+  setRedisPorts,
+  setMongoPorts
 } from '../store'
 import { compareVersions, getBinary, isInstalled, resolveActive, versionDir } from './runtime-manager'
-import { phpIniPath, writeConfig, myIniPath, nginxConfPath, NGINX_PORT } from './config-generator'
+import { phpIniPath, writeConfig, myIniPath, nginxConfPath, mongoConfPath, NGINX_PORT } from './config-generator'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
 import { assertMysqlRuntime } from './mysql-runtime'
 import { ensureRedisPorts } from './redis-ports'
+import { ensureMongoPorts } from './mongo-ports'
 import type { ServiceKind, ServiceStatus } from '../../shared/types'
 
 interface RunningEntry {
@@ -40,7 +42,7 @@ interface Spec {
   readyTimeout: number
 }
 
-const ALL_KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const ALL_KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -97,7 +99,8 @@ const SERVICE_PROCESS: Record<ServiceKind, string> = {
   nginx: 'nginx.exe',
   php: 'php-cgi.exe',
   mysql: 'mysqld.exe',
-  redis: 'redis-server.exe'
+  redis: 'redis-server.exe',
+  mongodb: 'mongod.exe'
 }
 
 /** 查询监听指定端口的进程 PID 与名称；查不到时返回 null，不阻塞启动流程 */
@@ -214,6 +217,10 @@ class ProcessManager {
     return `redis:${version}`
   }
 
+  private mongoKey(version: string): string {
+    return `mongodb:${version}`
+  }
+
   private phpKeys(): string[] {
     return [...this.running.keys()].filter((key) => key.startsWith('php:'))
   }
@@ -226,25 +233,38 @@ class ProcessManager {
     return [...this.running.keys()].filter((key) => key.startsWith('redis:'))
   }
 
+  private mongoKeys(): string[] {
+    return [...this.running.keys()].filter((key) => key.startsWith('mongodb:'))
+  }
+
   isRunning(kind: ServiceKind): boolean {
     if (kind === 'php') return this.phpKeys().length > 0
     if (kind === 'mysql') return this.mysqlKeys().length > 0
     if (kind === 'redis') return this.redisKeys().length > 0
+    if (kind === 'mongodb') return this.mongoKeys().length > 0
     return this.running.has(kind)
   }
 
   /** 当前运行中的版本快照，用于下次启动时恢复 */
   runningVersions(): Partial<Record<ServiceKind, string[]>> {
-    const result: Partial<Record<ServiceKind, string[]>> = { nginx: [], php: [], mysql: [], redis: [] }
+    const result: Partial<Record<ServiceKind, string[]>> = {
+      nginx: [],
+      php: [],
+      mysql: [],
+      redis: [],
+      mongodb: []
+    }
     for (const [key, entry] of this.running) {
       if (key === 'nginx') result.nginx = [entry.version]
       else if (key.startsWith('php:')) result.php!.push(entry.version)
       else if (key.startsWith('mysql:')) result.mysql!.push(entry.version)
       else if (key.startsWith('redis:')) result.redis!.push(entry.version)
+      else if (key.startsWith('mongodb:')) result.mongodb!.push(entry.version)
     }
     result.php!.sort(compareVersions)
     result.mysql!.sort(compareVersions)
     result.redis!.sort(compareVersions)
+    result.mongodb!.sort(compareVersions)
     return result
   }
 
@@ -252,19 +272,33 @@ class ProcessManager {
     if (kind === 'php') return this.running.has(this.phpKey(version))
     if (kind === 'mysql') return this.running.has(this.mysqlKey(version))
     if (kind === 'redis') return this.running.has(this.redisKey(version))
+    if (kind === 'mongodb') return this.running.has(this.mongoKey(version))
     return false
   }
 
   async getStatuses(): Promise<ServiceStatus[]> {
-    const { ports, phpPorts, mysqlPorts, redisPorts } = getSettings()
+    const { ports, phpPorts, mysqlPorts, redisPorts, mongoPorts } = getSettings()
     return ALL_KINDS.map((kind) => {
-      if (kind === 'php' || kind === 'mysql' || kind === 'redis') {
+      if (kind === 'php' || kind === 'mysql' || kind === 'redis' || kind === 'mongodb') {
         const keys =
-          kind === 'php' ? this.phpKeys() : kind === 'mysql' ? this.mysqlKeys() : this.redisKeys()
+          kind === 'php'
+            ? this.phpKeys()
+            : kind === 'mysql'
+              ? this.mysqlKeys()
+              : kind === 'redis'
+                ? this.redisKeys()
+                : this.mongoKeys()
         const entries = keys
           .map((key) => this.running.get(key)!)
           .sort((a, b) => compareVersions(b.version, a.version))
-        const mapping = kind === 'php' ? phpPorts : kind === 'mysql' ? mysqlPorts : redisPorts
+        const mapping =
+          kind === 'php'
+            ? phpPorts
+            : kind === 'mysql'
+              ? mysqlPorts
+              : kind === 'redis'
+                ? redisPorts
+                : mongoPorts
         const active = resolveActive(kind)
         const primary = entries.find((entry) => entry.version === active) ?? entries[0]
         return {
@@ -318,17 +352,24 @@ class ProcessManager {
     await this.adoptVersions('mysql', adopted)
     await this.adoptVersions('php', adopted)
     await this.adoptVersions('redis', adopted)
+    await this.adoptVersions('mongodb', adopted)
 
     if (adopted.length) {
       setNotice(`已接管上次残留的服务：${adopted.join('、')}，可直接停止或重启`)
     }
   }
 
-  /** 按版本端口映射逐个接管 PHP / MySQL / Redis 实例 */
-  private async adoptVersions(kind: 'php' | 'mysql' | 'redis', adopted: string[]): Promise<void> {
+  /** 按版本端口映射逐个接管 PHP / MySQL / Redis / MongoDB 实例 */
+  private async adoptVersions(kind: 'php' | 'mysql' | 'redis' | 'mongodb', adopted: string[]): Promise<void> {
     const settings = getSettings()
     const mapping =
-      kind === 'php' ? settings.phpPorts : kind === 'mysql' ? settings.mysqlPorts : settings.redisPorts
+      kind === 'php'
+        ? settings.phpPorts
+        : kind === 'mysql'
+          ? settings.mysqlPorts
+          : kind === 'redis'
+            ? settings.redisPorts
+            : settings.mongoPorts
     const active = resolveActive(kind)
     const candidates = new Map<string, number>(Object.entries(mapping))
     if (active && !candidates.has(active)) candidates.set(active, settings.ports[kind])
@@ -336,7 +377,13 @@ class ProcessManager {
     const adoptedPorts: Record<string, number> = {}
     for (const [version, port] of candidates) {
       const key =
-        kind === 'php' ? this.phpKey(version) : kind === 'mysql' ? this.mysqlKey(version) : this.redisKey(version)
+        kind === 'php'
+          ? this.phpKey(version)
+          : kind === 'mysql'
+            ? this.mysqlKey(version)
+            : kind === 'redis'
+              ? this.redisKey(version)
+              : this.mongoKey(version)
       if (this.running.has(key)) continue
       if (!(await probe(port))) continue
       const owner = await findPortOwner(port)
@@ -361,7 +408,8 @@ class ProcessManager {
       const next = { ...mapping, ...adoptedPorts }
       if (kind === 'php') setPhpPorts(next)
       else if (kind === 'mysql') setMysqlPorts(next)
-      else setRedisPorts(next)
+      else if (kind === 'redis') setRedisPorts(next)
+      else setMongoPorts(next)
     }
   }
 
@@ -369,6 +417,7 @@ class ProcessManager {
     if (kind === 'php') return this.startPhp()
     if (kind === 'mysql') return this.startActiveMysql()
     if (kind === 'redis') return this.startActiveRedis()
+    if (kind === 'mongodb') return this.startActiveMongo()
     if (this.running.has('nginx')) return
 
     const version = resolveActive('nginx')
@@ -392,13 +441,20 @@ class ProcessManager {
     if (kind === 'php') return this.startPhpVersion(version)
     if (kind === 'mysql') return this.startMysqlVersion(version)
     if (kind === 'redis') return this.startRedisVersion(version)
+    if (kind === 'mongodb') return this.startMongoVersion(version)
     throw new Error('Nginx 只有一个实例，请直接启动')
   }
 
   async stopVersion(kind: ServiceKind, version: string): Promise<void> {
-    if (kind !== 'php' && kind !== 'mysql' && kind !== 'redis') return
+    if (kind !== 'php' && kind !== 'mysql' && kind !== 'redis' && kind !== 'mongodb') return
     const key =
-      kind === 'php' ? this.phpKey(version) : kind === 'mysql' ? this.mysqlKey(version) : this.redisKey(version)
+      kind === 'php'
+        ? this.phpKey(version)
+        : kind === 'mysql'
+          ? this.mysqlKey(version)
+          : kind === 'redis'
+            ? this.redisKey(version)
+            : this.mongoKey(version)
     await this.stopKey(key, kind)
   }
 
@@ -412,6 +468,27 @@ class ProcessManager {
     const version = resolveActive('redis')
     if (!version) throw new Error('Redis 还没有安装任何版本，请先下载或导入')
     await this.startRedisVersion(version)
+  }
+
+  private async startActiveMongo(): Promise<void> {
+    const version = resolveActive('mongodb')
+    if (!version) throw new Error('MongoDB 还没有安装任何版本，请先下载或导入')
+    await this.startMongoVersion(version)
+  }
+
+  private async startMongoVersion(version: string): Promise<void> {
+    if (!isInstalled('mongodb', version)) throw new Error(`MongoDB ${version} 尚未安装`)
+    const key = this.mongoKey(version)
+    if (this.running.has(key)) return
+    const ports = await ensureMongoPorts()
+    const port = ports[version]
+    if (!port) throw new Error(`MongoDB ${version}：没有可用端口`)
+    if (await probe(port)) {
+      throw new Error(portConflictMessage('mongodb', port, await findPortOwner(port)))
+    }
+    writeConfig('mongodb', version)
+    this.log('mongodb', `==== 启动 MongoDB ${version}，端口 ${port} ====`, version)
+    await this.launch(key, 'mongodb', version, port, this.buildSpec('mongodb', version, port))
   }
 
   private async startPhpVersion(version: string): Promise<void> {
@@ -550,8 +627,15 @@ class ProcessManager {
   }
 
   async stop(kind: ServiceKind): Promise<void> {
-    if (kind === 'php' || kind === 'mysql' || kind === 'redis') {
-      const keys = kind === 'php' ? this.phpKeys() : kind === 'mysql' ? this.mysqlKeys() : this.redisKeys()
+    if (kind === 'php' || kind === 'mysql' || kind === 'redis' || kind === 'mongodb') {
+      const keys =
+        kind === 'php'
+          ? this.phpKeys()
+          : kind === 'mysql'
+            ? this.mysqlKeys()
+            : kind === 'redis'
+              ? this.redisKeys()
+              : this.mongoKeys()
       for (const key of keys) {
         await this.stopKey(key, kind)
       }
@@ -616,6 +700,7 @@ class ProcessManager {
 
   readLog(kind: ServiceKind, lines: number): string {
     if (kind === 'redis') return readPrefixedLogs('redis', lines)
+    if (kind === 'mongodb') return readPrefixedLogs('mongodb', lines)
     const main = readTail(this.logFile(kind), lines)
     if (kind !== 'mysql') return main
     return [readPrefixedLogs('mysql-error', lines), main].filter(Boolean).join('\n')
@@ -623,6 +708,7 @@ class ProcessManager {
 
   private logFile(kind: ServiceKind, version?: string): string {
     if (kind === 'redis') return join(logsDir, `redis-${version ?? 'unknown'}.log`)
+    if (kind === 'mongodb') return join(logsDir, `mongodb-${version ?? 'unknown'}.log`)
     return join(logsDir, `${kind}.log`)
   }
 
@@ -719,6 +805,14 @@ class ProcessManager {
         readyTimeout: ready.redis * 1000
       }
     }
+    if (kind === 'mongodb') {
+      return {
+        exe: getBinary('mongodb', version),
+        args: ['--config', mongoConfPath(version)],
+        cwd: dir,
+        readyTimeout: ready.mongodb * 1000
+      }
+    }
     return {
       exe: getBinary('nginx', version),
       args: ['-p', dir, '-c', nginxConfPath()],
@@ -729,7 +823,11 @@ class ProcessManager {
 }
 
 function label(kind: ServiceKind): string {
-  return kind === 'php' ? 'PHP' : kind === 'mysql' ? 'MySQL' : kind === 'redis' ? 'Redis' : 'Nginx'
+  if (kind === 'php') return 'PHP'
+  if (kind === 'mysql') return 'MySQL'
+  if (kind === 'redis') return 'Redis'
+  if (kind === 'mongodb') return 'MongoDB'
+  return 'Nginx'
 }
 
 export const manager = new ProcessManager()

@@ -1,4 +1,5 @@
 import {
+  clearMongoPorts,
   clearMysqlPorts,
   clearPhpPorts,
   clearRedisPorts,
@@ -24,6 +25,7 @@ import { refreshCatalog } from '../services/version-source'
 import { ensurePhpPorts } from '../services/php-ports'
 import { ensureMysqlPorts } from '../services/mysql-ports'
 import { ensureRedisPorts } from '../services/redis-ports'
+import { ensureMongoPorts } from '../services/mongo-ports'
 import { writeNginxConf, NGINX_PORT } from '../services/config-generator'
 import { syncGlobalCommands } from '../services/env-path'
 import type { ServiceKind } from '../../shared/types'
@@ -32,11 +34,11 @@ import { conflict, invalidArgument, notFound, type CommandDefinition } from './t
 
 const KIND_PROPERTY = {
   type: 'string' as const,
-  enum: ['nginx', 'php', 'mysql', 'redis'],
+  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb'],
   description: '服务类型'
 }
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 interface KindInput {
   kind: ServiceKind
@@ -71,6 +73,8 @@ async function setDefaultVersion(kind: ServiceKind, version: string): Promise<vo
     await syncGlobalCommands().catch(() => undefined)
   } else if (kind === 'redis') {
     await ensureRedisPorts()
+  } else if (kind === 'mongodb') {
+    await ensureMongoPorts()
   }
 }
 
@@ -96,12 +100,14 @@ export const versionCommands: CommandDefinition<any, any>[] = [
           nginx: NGINX_PORT,
           php: settings.ports.php,
           mysql: settings.ports.mysql,
-          redis: settings.ports.redis
+          redis: settings.ports.redis,
+          mongodb: settings.ports.mongodb
         },
         versionPorts: {
           php: { ...settings.phpPorts },
           mysql: { ...settings.mysqlPorts },
-          redis: { ...settings.redisPorts }
+          redis: { ...settings.redisPorts },
+          mongodb: { ...settings.mongoPorts }
         },
         catalog: Object.fromEntries(
           kinds.map((kind) => [
@@ -304,6 +310,8 @@ export const versionCommands: CommandDefinition<any, any>[] = [
         await syncGlobalCommands().catch(() => undefined)
       } else if (input.kind === 'redis') {
         await ensureRedisPorts()
+      } else if (input.kind === 'mongodb') {
+        await ensureMongoPorts()
       } else if (wasRunning) {
         await manager.restart('nginx')
       }
@@ -343,6 +351,10 @@ export const versionCommands: CommandDefinition<any, any>[] = [
         clearRedisPorts()
         await ensureRedisPorts()
         if (wasRunning) await manager.restart('redis')
+      } else if (input.kind === 'mongodb') {
+        clearMongoPorts()
+        await ensureMongoPorts()
+        if (wasRunning) await manager.restart('mongodb')
       } else {
         clearMysqlPorts()
         await ensureMysqlPorts()
@@ -363,7 +375,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
       properties: {
         kind: KIND_PROPERTY,
         version: { type: 'string' },
-        deleteData: { type: 'boolean', description: 'MySQL / Redis 一并删除数据目录' }
+        deleteData: { type: 'boolean', description: 'MySQL / Redis / MongoDB 一并删除数据目录' }
       },
       required: ['kind', 'version']
     },

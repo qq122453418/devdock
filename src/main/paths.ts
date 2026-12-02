@@ -30,6 +30,11 @@ export const redisDataRoot = join(dataDir, 'redis')
 export function redisDataDir(version: string): string {
   return join(redisDataRoot, version)
 }
+export const mongoDataRoot = join(dataDir, 'mongodb')
+/** MongoDB 数据目录按版本隔离：mongod 的 dbPath */
+export function mongoDataDir(version: string): string {
+  return join(mongoDataRoot, version)
+}
 export const tmpDir = join(homeDir, '.tmp')
 export const settingsFile = join(configDir, 'settings.json')
 /** 本地控制服务：端口 + token + pid；CLI / MCP 启动时读取 */
@@ -55,6 +60,7 @@ export function initDirs(): void {
     dataDir,
     mysqlDataRoot,
     redisDataRoot,
+    mongoDataRoot,
     tmpDir
   ]) {
     mkdirSync(dir, { recursive: true })

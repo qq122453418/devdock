@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { basename, join } from 'node:path'
-import { configDir, genDir, logsDir, wwwDir, mysqlDataDir, redisDataDir, slash } from '../paths'
+import { configDir, genDir, logsDir, wwwDir, mysqlDataDir, redisDataDir, mongoDataDir, slash } from '../paths'
 import { getMysqlConfig, getPhpConfig, getRedisConfig, getSettings } from '../store'
 import { defaultIndexFiles } from '../../shared/site'
 import { parseManagedPhpIni, patchManagedPhpIni } from '../../shared/php-ini'
@@ -365,6 +365,35 @@ export function redisConfPath(version: string): string {
   return join(genDir, `redis-${version}.conf`)
 }
 
+/** 每个 MongoDB 版本一份 mongod.conf，多实例可同时运行 */
+export function mongoConfPath(version: string): string {
+  return join(genDir, `mongod-${version}.conf`)
+}
+
+/**
+ * 生成 MongoDB 配置：只监听 127.0.0.1、不启用认证，dbPath 按版本隔离。
+ * 日志不写 systemLog 文件：mongod 的 stdout/stderr 由 DevDock 收进 logs/mongodb-<version>.log，
+ * 两处写同一个文件会因占用导致 mongod 启动失败。
+ */
+export function writeMongoConf(version: string): string {
+  const { ports, mongoPorts } = getSettings()
+  const port = mongoPorts[version] ?? ports.mongodb
+  const dir = mongoDataDir(version)
+  mkdirSync(dir, { recursive: true })
+  const lines = [
+    '# 由 DevDock 生成，启动时重写，手改会在下次启动被覆盖',
+    'net:',
+    '  bindIp: 127.0.0.1',
+    `  port: ${port}`,
+    'storage:',
+    `  dbPath: "${slash(dir)}"`,
+    ''
+  ]
+  const file = mongoConfPath(version)
+  writeFileSync(file, lines.join('\n'), 'utf8')
+  return file
+}
+
 /**
  * 生成 Redis 配置。Redis 每次启动都按受管项重写（与 nginx.conf 一致），
  * 手改会在下次启动被覆盖；需要长期生效的参数请用界面里的 Redis 配置。
@@ -665,6 +694,7 @@ export function writeConfig(kind: ServiceKind, version: string): string | null {
   if (kind === 'php') return ensurePhpIni(version)
   if (kind === 'nginx') return writeNginxConf()
   if (kind === 'redis') return writeRedisConf(version)
+  if (kind === 'mongodb') return writeMongoConf(version)
   return ensureMysqlIni(version)
 }
 

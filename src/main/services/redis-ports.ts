@@ -39,6 +39,7 @@ export async function ensureRedisPorts(): Promise<Record<string, number>> {
   for (const site of settings.sites) used.add(site.port)
   for (const port of Object.values(settings.phpPorts)) used.add(port)
   for (const port of Object.values(settings.mysqlPorts)) used.add(port)
+  for (const port of Object.values(settings.mongoPorts)) used.add(port)
 
   const map: Record<string, number> = {}
   for (const version of installed) {

@@ -1,10 +1,11 @@
 import { readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { genDir, logsDir, mysqlDataDir, redisDataDir } from '../paths'
+import { genDir, logsDir, mysqlDataDir, redisDataDir, mongoDataDir } from '../paths'
 import {
   getSettings,
   setActive,
   setLastRunning,
+  setMongoPorts,
   setMysqlConfig,
   setMysqlPassword,
   setMysqlPorts,
@@ -15,7 +16,7 @@ import {
 } from '../store'
 import { isInstalled, listInstalled, versionDir } from './runtime-manager'
 import { manager } from './process-manager'
-import { myIniPath, phpIniPath, redisConfPath, writeNginxConf } from './config-generator'
+import { mongoConfPath, myIniPath, phpIniPath, redisConfPath, writeNginxConf } from './config-generator'
 import type { RemoveVersionOptions, ServiceKind } from '../../shared/types'
 
 function removeFile(path: string): void {
@@ -93,6 +94,13 @@ export async function removeVersion(
     setRedisPorts(ports)
     setRedisConfig(version, null)
     if (options.deleteData) rmSync(redisDataDir(version), { recursive: true, force: true, maxRetries: 3 })
+  } else if (kind === 'mongodb') {
+    removeFile(mongoConfPath(version))
+    removeFile(join(logsDir, `mongodb-${version}.log`))
+    const ports = { ...settings.mongoPorts }
+    delete ports[version]
+    setMongoPorts(ports)
+    if (options.deleteData) rmSync(mongoDataDir(version), { recursive: true, force: true, maxRetries: 3 })
   }
 
   if (settings.active[kind] === version) {

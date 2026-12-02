@@ -10,7 +10,7 @@ import { listCommandInfo } from './registry'
 import type { CommandDefinition } from './types'
 import type { ServiceKind } from '../../shared/types'
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 interface DoctorCheck {
   id: string

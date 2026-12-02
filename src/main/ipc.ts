@@ -35,6 +35,14 @@ import { resolveConfirmation, setConfirmationNotifier } from './services/control
 import { controlServerInfo } from './services/control-server'
 import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
 import { checkUpdate } from './services/update-check'
+import {
+  listCollections as listMongoCollections,
+  listDatabases as listMongoDatabases,
+  listDocuments as listMongoDocuments,
+  mongoOverview,
+  queryDocuments as queryMongoDocuments,
+  selectMongo
+} from './services/mongo-admin'
 import type {
   AiConfirmationDecision,
   AiPreset,
@@ -51,7 +59,7 @@ import type {
   SiteInput
 } from '../shared/types'
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
 
 function isKind(value: unknown): value is ServiceKind {
   return typeof value === 'string' && (KINDS as string[]).includes(value)
@@ -506,6 +514,40 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle('mysql:logs', () => invoke('db.logs'))
+
+  ipcMain.handle('mongo:overview', () => mongoOverview())
+
+  ipcMain.handle('mongo:select', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return selectMongo(version)
+  })
+
+  ipcMain.handle('mongo:databases', () => listMongoDatabases())
+
+  ipcMain.handle('mongo:collections', async (_event, database: unknown) => {
+    if (typeof database !== 'string') throw new Error('参数错误')
+    return listMongoCollections(database)
+  })
+
+  ipcMain.handle('mongo:documents', async (_event, database: unknown, collection: unknown, limit: unknown) => {
+    if (typeof database !== 'string' || typeof collection !== 'string') throw new Error('参数错误')
+    return listMongoDocuments(database, collection, typeof limit === 'number' ? limit : undefined)
+  })
+
+  ipcMain.handle(
+    'mongo:query',
+    async (_event, database: unknown, collection: unknown, filter: unknown, limit: unknown) => {
+      if (typeof database !== 'string' || typeof collection !== 'string' || typeof filter !== 'string') {
+        throw new Error('参数错误')
+      }
+      return queryMongoDocuments(
+        database,
+        collection,
+        filter,
+        typeof limit === 'number' ? limit : undefined
+      )
+    }
+  )
 
   ipcMain.handle('sites:list', () => invoke('site.list'))
 

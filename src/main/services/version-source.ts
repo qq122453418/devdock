@@ -13,7 +13,8 @@ const SOURCES: Record<ServiceKind, string> = {
   nginx: 'https://nginx.org/en/download.html',
   php: 'https://windows.php.net/downloads/releases/releases.json',
   mysql: 'https://dev.mysql.com/downloads/mysql/',
-  redis: 'https://api.github.com/repos/redis-windows/redis-windows/releases?per_page=30'
+  redis: 'https://api.github.com/repos/redis-windows/redis-windows/releases?per_page=30',
+  mongodb: 'https://downloads.mongodb.org/current.json'
 }
 
 function hostOf(url: string): string {
@@ -171,6 +172,34 @@ async function fetchRedis(): Promise<CatalogItem[]> {
 }
 
 /**
+ * MongoDB 官方 current.json：取生产版本，并确认存在 Windows x64 社区版 zip；
+ * 该清单不含包大小，sizeMB 统一为 0。
+ */
+async function fetchMongodb(): Promise<CatalogItem[]> {
+  const raw = await fetchText(SOURCES.mongodb)
+  const data = JSON.parse(raw) as { versions?: Array<Record<string, unknown>> }
+  const items: CatalogItem[] = []
+  for (const release of data.versions ?? []) {
+    const version = typeof release.version === 'string' ? release.version.trim() : ''
+    if (release.production_release !== true || !/^\d+\.\d+\.\d+$/.test(version)) continue
+    const downloads = Array.isArray(release.downloads) ? (release.downloads as Array<Record<string, unknown>>) : []
+    const win = downloads.find(
+      (item) =>
+        item.target === 'windows' &&
+        item.arch === 'x86_64' &&
+        item.edition === 'base' &&
+        typeof (item.archive as { url?: unknown } | undefined)?.url === 'string'
+    )
+    if (!win) continue
+    items.push({ version, sizeMB: 0 })
+  }
+  items.sort((a, b) => compareVersions(b.version, a.version))
+  const result = items.slice(0, MAX_ITEMS)
+  if (!result.length) throw new Error('未能从 downloads.mongodb.org 解析出版本号')
+  return result
+}
+
+/**
  * 抓取官方源的最新几个版本，写入内存中的在线目录（不落盘）。
  * 失败时抛错，调用方保留原有目录（启动时为空）。
  */
@@ -182,6 +211,8 @@ export async function refreshCatalog(kind: ServiceKind): Promise<void> {
         ? await fetchPhp()
         : kind === 'redis'
           ? await fetchRedis()
-          : await fetchMysql()
+          : kind === 'mongodb'
+            ? await fetchMongodb()
+            : await fetchMysql()
   setRemoteCatalog(kind, items)
 }

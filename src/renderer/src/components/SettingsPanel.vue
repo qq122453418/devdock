@@ -251,6 +251,10 @@ onMounted(() => void load())
                 <input v-model.number="config.runtime.readyTimeoutSec.redis" type="number" min="5" max="600" />
               </label>
               <label class="field">
+                <span>MongoDB 就绪等待（秒）</span>
+                <input v-model.number="config.runtime.readyTimeoutSec.mongodb" type="number" min="5" max="600" />
+              </label>
+              <label class="field">
                 <span>停止时等待端口释放（秒）</span>
                 <input v-model.number="config.runtime.stopWaitSec" type="number" min="1" max="120" />
               </label>

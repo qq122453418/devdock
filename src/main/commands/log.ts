@@ -11,7 +11,7 @@ export const logCommands: CommandDefinition<any, any>[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['nginx', 'php', 'mysql', 'redis'], description: '服务类型' },
+        kind: { type: 'string', enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb'], description: '服务类型' },
         lines: { type: 'integer', minimum: 1, maximum: 5000, description: '默认 300' }
       },
       required: ['kind']

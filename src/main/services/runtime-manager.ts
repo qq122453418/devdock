@@ -18,14 +18,16 @@ const DOWNLOAD_URLS: Record<ServiceKind, Record<string, string>> = {
   mysql: {
     '8.0.40': 'https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.40-winx64.zip'
   },
-  redis: {}
+  redis: {},
+  mongodb: {}
 }
 
 const RELATIVE_BIN: Record<ServiceKind, string> = {
   php: 'php-cgi.exe',
   mysql: join('bin', 'mysqld.exe'),
   nginx: 'nginx.exe',
-  redis: 'redis-server.exe'
+  redis: 'redis-server.exe',
+  mongodb: join('bin', 'mongod.exe')
 }
 
 /**
@@ -66,6 +68,10 @@ function derivedUrls(kind: ServiceKind, version: string): string[] {
     return [
       `https://github.com/redis-windows/redis-windows/releases/download/${version}/Redis-${version}-Windows-x64-msys2.zip`
     ]
+  }
+  if (kind === 'mongodb') {
+    // MongoDB 官方 Windows zip；版本号形如 8.2.12
+    return [`https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-${version}.zip`]
   }
   const build = phpBuildTag(version)
   const candidates = [build, ...['vs18', 'vs17', 'vs16', 'vc15', 'vc14'].filter((tag) => tag !== build)].slice(0, 3)
@@ -190,7 +196,7 @@ function cleanStaleWorkDirs(): void {
 export function installZip(kind: ServiceKind, zipPath: string, version?: string): string {
   initDirs()
   if (extname(zipPath).toLowerCase() !== '.zip') {
-    throw new Error('只支持 .zip 安装包（PHP / MySQL / Nginx / Redis 的 Windows 版均为 zip）')
+    throw new Error('只支持 .zip 安装包（PHP / MySQL / Nginx / Redis / MongoDB 的 Windows 版均为 zip）')
   }
   ensureDiskSpace(kind, statSync(zipPath).size)
   cleanStaleWorkDirs()

@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
-    "browser-sync": "^3.0.4"
+    "browser-sync": "^3.0.4",
+    "mongodb": "^7.9.1"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.5",

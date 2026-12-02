@@ -4,7 +4,7 @@ import { isTrustedSession, type AuthIdentity } from './control-auth'
 import { requestConfirmation } from './control-confirm'
 
 const PROTOCOL_VERSION = '2024-11-05'
-const LOG_KINDS = ['nginx', 'php', 'mysql', 'redis'] as const
+const LOG_KINDS = ['nginx', 'php', 'mysql', 'redis', 'mongodb'] as const
 
 interface RpcRequest {
   jsonrpc?: unknown

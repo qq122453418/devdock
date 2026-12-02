@@ -15,7 +15,7 @@ const props = defineProps<{
   catalogFetchedAt?: number
   progress?: DownloadProgress
   autoStart: boolean
-  /** 版本 → 端口（PHP / MySQL 多实例） */
+  /** 版本 → 端口（PHP / MySQL / Redis / MongoDB 多实例） */
   ports: Record<string, number>
   defaultVersion: string
 }>()
@@ -44,7 +44,8 @@ const meta: Record<string, { title: string; sub: string }> = {
   nginx: { title: 'Nginx', sub: 'Web 服务器 · 反向代理' },
   php: { title: 'PHP', sub: 'PHP-CGI / FastCGI' },
   mysql: { title: 'MySQL', sub: '关系型数据库' },
-  redis: { title: 'Redis', sub: '缓存 / 键值数据库（第三方 Windows 构建）' }
+  redis: { title: 'Redis', sub: '缓存 / 键值数据库（第三方 Windows 构建）' },
+  mongodb: { title: 'MongoDB', sub: '文档数据库' }
 }
 
 /** 官方下载页：在线目录只列最新几个，其余版本引导用户自行查找 */
@@ -52,7 +53,8 @@ const OFFICIAL_PAGES: Record<string, string> = {
   nginx: 'https://nginx.org/en/download.html',
   php: 'https://windows.php.net/downloads/releases/',
   mysql: 'https://dev.mysql.com/downloads/mysql/',
-  redis: 'https://github.com/redis-windows/redis-windows/releases'
+  redis: 'https://github.com/redis-windows/redis-windows/releases',
+  mongodb: 'https://www.mongodb.com/try/download/community'
 }
 
 const title = computed(() => meta[props.service.kind]?.title ?? props.service.kind)
@@ -70,6 +72,15 @@ const currentVersion = computed(() =>
 
 const manualVersion = ref('')
 const installOpen = ref(false)
+
+const manualPlaceholder = computed(() => {
+  const kind = props.service.kind
+  if (kind === 'mysql') return '输入版本号，如 8.4.13.1'
+  if (kind === 'php') return '输入版本号，如 8.4.28'
+  if (kind === 'nginx') return '输入版本号，如 1.30.8'
+  if (kind === 'redis') return '输入版本号，如 8.12.0'
+  return '输入版本号，如 8.2.12'
+})
 
 /** 列表行默认只显示服务摘要；已安装版本展开后显示。 */
 const expanded = ref(false)
@@ -238,7 +249,7 @@ function onAutoStart(event: Event): void {
         <span class="ver">
           {{ version }}
           <em
-            v-if="(service.kind === 'php' || service.kind === 'nginx' || service.kind === 'mysql' || service.kind === 'redis') && version === currentVersion"
+            v-if="version === currentVersion"
             class="badge"
           >
             {{ service.kind === 'nginx' ? '当前' : '默认' }}
@@ -275,7 +286,7 @@ function onAutoStart(event: Event): void {
             设置默认
           </button>
           <button
-            v-if="(service.kind === 'mysql' || service.kind === 'redis') && version !== defaultVersion"
+            v-if="(service.kind === 'mysql' || service.kind === 'redis' || service.kind === 'mongodb') && version !== defaultVersion"
             class="ghost tiny icon-btn"
             :disabled="busy"
             :title="`设为默认版本 ${version}`"
@@ -292,7 +303,12 @@ function onAutoStart(event: Event): void {
               />
             </svg>
           </button>
-          <button v-if="service.kind === 'mysql'" class="ghost tiny" :disabled="busy" @click="emit('manage', version)">
+          <button
+            v-if="service.kind === 'mysql' || service.kind === 'mongodb'"
+            class="ghost tiny"
+            :disabled="busy"
+            @click="emit('manage', version)"
+          >
             管理
           </button>
           <button
@@ -387,7 +403,7 @@ function onAutoStart(event: Event): void {
             <div class="manual">
               <input
                 v-model="manualVersion"
-                placeholder="输入版本号，如 8.0.46"
+                placeholder="输入版本号"
                 :disabled="busy || isDownloading"
                 @keyup.enter="submitManual"
               />
