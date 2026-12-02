@@ -180,6 +180,10 @@ async function removeAccount(account: MysqlAccount): Promise<void> {
 
 async function submitPassword(): Promise<void> {
   const clearing = clearPassword.value
+  if (overview.value?.passwordSet && !currentPassword.value) {
+    error.value = '请输入当前 root 密码'
+    return
+  }
   if (clearing && !window.confirm('确认清空 root 密码？清空后本机任何程序都可以用 root 无密码连接。')) {
     return
   }
@@ -288,11 +292,11 @@ onMounted(async () => {
         </label>
         <label>
           新密码
-          <input v-model="newPassword" type="password" :disabled="clearPassword" />
+          <input v-model="newPassword" type="password" @input="clearPassword = false" />
         </label>
         <label>
           确认新密码
-          <input v-model="confirmPassword" type="password" :disabled="clearPassword" />
+          <input v-model="confirmPassword" type="password" @input="clearPassword = false" />
         </label>
         <label class="inline">
           <input v-model="clearPassword" type="checkbox" />
