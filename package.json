@@ -15,7 +15,7 @@
     "build:cli": "node scripts/build-cli.mjs",
     "build:cli:exe": "node scripts/build-cli-exe.mjs",
     "cli": "node scripts/build-cli.mjs && node bin/devdock.cjs",
-    "package": "npm run build && electron-builder --win",
+    "package": "npm run build && electron-builder --win dir && node scripts/build-launcher.mjs",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
@@ -60,12 +60,8 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        "portable"
+        "dir"
       ]
-    },
-    "portable": {
-      "artifactName": "DevDock-${version}.exe",
-      "splashImage": "build/splash.bmp"
     }
   }
 }
