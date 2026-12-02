@@ -51,7 +51,7 @@ devdock commands --json
 
 顶栏「AI 接入」为每个客户端发 token（只读 / 标准 / 完全信任），明文只在创建时显示一次，磁盘只存哈希。
 
-- MCP 端点：`http://127.0.0.1:3210/mcp`（端口可在「设置 → 常规」修改，被占用时回退随机端口），请求头 `Authorization: Bearer <token>`，页面可一键复制客户端配置
+- MCP 端点：`http://127.0.0.1:3210/mcp`（端口可在「AI 接入」页修改，被占用时回退随机端口），请求头 `Authorization: Bearer <token>`，页面可一键复制客户端配置
 - 标准档调用危险操作时，DevDock 窗口会弹出授权框，可选「允许一次」「允许 30 分钟」「拒绝」
 - 只提供命令注册表生成的 tools 与状态 / 日志资源，不提供通用 shell
 - 只支持 stdio 的客户端用 `devdock mcp --token <token>` 转接（也可设 `DEVDOCK_TOKEN`）

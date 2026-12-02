@@ -5,7 +5,8 @@ import type {
   AiState,
   AiTokenCreated,
   AiTokenInfo,
-  AiTrustedMode
+  AiTrustedMode,
+  PreferencesState
 } from '../../../shared/types'
 
 const emit = defineEmits<{
@@ -20,6 +21,7 @@ const PRESETS: { key: AiPreset; label: string; hint: string }[] = [
 ]
 
 const state = ref<AiState | null>(null)
+const pref = ref<PreferencesState | null>(null)
 const loading = ref(true)
 const error = ref('')
 const creating = ref(false)
@@ -30,6 +32,7 @@ const created = ref<AiTokenCreated | null>(null)
 const revokeId = ref('')
 const confirmAll = ref(false)
 const trustedBusy = ref(false)
+const portBusy = ref(false)
 
 const trustedLabel = computed(() => {
   const trusted = state.value?.trusted
@@ -47,11 +50,46 @@ function humanize(err: unknown): string {
 async function load(): Promise<void> {
   error.value = ''
   try {
-    state.value = await window.api.aiState()
+    const [aiState, preferences] = await Promise.all([
+      window.api.aiState(),
+      window.api.preferences()
+    ])
+    state.value = aiState
+    pref.value = preferences
   } catch (err) {
     error.value = humanize(err)
   } finally {
     loading.value = false
+  }
+}
+
+async function saveControlPort(event: Event): Promise<void> {
+  if (!pref.value) return
+  const input = event.target as HTMLInputElement
+  const port = Number(input.value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    error.value = '端口需为 1–65535 的整数'
+    input.value = String(pref.value.controlPort)
+    return
+  }
+  if (port === pref.value.controlPort) return
+  error.value = ''
+  portBusy.value = true
+  try {
+    pref.value = await window.api.updatePreferences({ controlPort: port })
+    state.value = await window.api.aiState()
+    const active = pref.value.controlPortActive
+    if (active && active !== port) {
+      emit('toast', `端口 ${port} 已被占用，本次实际使用 ${active}`, 'err')
+    } else {
+      emit('toast', `控制服务端口已切换为 ${port}`, 'ok')
+    }
+  } catch (err) {
+    error.value = humanize(err)
+    emit('toast', humanize(err), 'err')
+    await load()
+  } finally {
+    portBusy.value = false
   }
 }
 
@@ -182,7 +220,22 @@ onMounted(() => void load())
             </p>
             <p class="hint">RPC：<code>{{ state.url || '未启动' }}</code></p>
             <p class="hint">MCP：<code>{{ state.mcpUrl || '未启动' }}</code></p>
-            <p class="hint">端口可在「设置 → 常规」修改；端口被占用时本次会改用随机端口。</p>
+            <label class="field port-field">
+              <span>端口（1–65535）</span>
+              <input
+                type="number"
+                min="1"
+                max="65535"
+                :value="pref?.controlPort"
+                :disabled="portBusy"
+                @change="saveControlPort"
+              />
+            </label>
+            <p class="hint">
+              修改后立即重启控制服务；当前实际端口：{{
+                pref?.controlPortActive || '未启动'
+              }}。端口被占用时会临时改用随机端口。
+            </p>
           </section>
 
           <section class="group">
@@ -490,6 +543,11 @@ onMounted(() => void load())
   background: var(--panel);
   color: var(--text);
   font-size: 12.5px;
+}
+
+.port-field {
+  margin-top: 10px;
+  max-width: 160px;
 }
 
 .primary {
