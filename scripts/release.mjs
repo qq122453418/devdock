@@ -9,6 +9,26 @@ const pkgFile = join(root, 'package.json')
 const input = process.argv[2]
 const preview = process.argv.includes('--preview')
 
+/** 优先进程环境变量，其次读取项目根 .env（该文件已在 .gitignore 中） */
+function envValue(name) {
+  if (process.env[name]) return process.env[name]
+  const file = join(root, '.env')
+  if (!existsSync(file)) return ''
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const matched = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/)
+    if (!matched || matched[1] !== name) continue
+    let value = matched[2].trim()
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1)
+    }
+    return value
+  }
+  return ''
+}
+
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/
 
@@ -151,13 +171,13 @@ if (capture('git', ['tag', '--list', tag])) {
   console.log(`已创建本地标签 ${tag}`)
 }
 
-const token = process.env.GITEE_TOKEN
+const token = envValue('GITEE_TOKEN')
 if (!token) {
   console.warn('未设置 GITEE_TOKEN，跳过标签推送与 Release 上传')
   process.exit(0)
 }
 
-const remote = process.env.GITEE_REMOTE || 'gitee'
+const remote = envValue('GITEE_REMOTE') || 'gitee'
 const remoteUrl = capture('git', ['remote', 'get-url', remote])
 const matched = remoteUrl.match(/^(https?):\/\/([^/]+)\/(.+?)(?:\.git)?\/?$/)
 if (!matched) {
@@ -165,9 +185,9 @@ if (!matched) {
   process.exit(0)
 }
 const [, protocol, host, repoPath] = matched
-const repo = process.env.GITEE_REPO || repoPath.replace(/\.git$/, '')
-const base = (process.env.GITEE_API || `${protocol}://${host}/api/v5`).replace(/\/$/, '')
-const user = process.env.GITEE_USER || repo.split('/')[0]
+const repo = envValue('GITEE_REPO') || repoPath.replace(/\.git$/, '')
+const base = (envValue('GITEE_API') || `${protocol}://${host}/api/v5`).replace(/\/$/, '')
+const user = envValue('GITEE_USER') || repo.split('/')[0]
 
 const auth = Buffer.from(`${user}:${token}`).toString('base64')
 const pushed = spawnSync('git', ['push', remote, `refs/tags/${tag}`], {
