@@ -160,11 +160,12 @@ function broadcastProgress(progress: DownloadProgress): void {
 
 function aiState(): AiState {
   const info = controlServerInfo()
+  const tokens = listTokens()
   return {
     url: info?.url ?? '',
     mcpUrl: info ? `${info.url}/mcp` : '',
-    tokens: listTokens(),
-    trusted: trustedState()
+    tokens,
+    trusts: Object.fromEntries(tokens.map((token) => [token.id, trustedState(token.id)]))
   }
 }
 
@@ -220,9 +221,10 @@ export function registerIpc(): void {
     return aiState()
   })
 
-  ipcMain.handle('ai:set-trusted', (_event, mode: unknown) => {
+  ipcMain.handle('ai:set-trusted', (_event, id: unknown, mode: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
     if (mode !== 'off' && mode !== '30m' && mode !== 'session') throw new Error('参数错误')
-    setTrustedMode(mode as AiTrustedMode)
+    if (!setTrustedMode(id, mode as AiTrustedMode)) throw new Error('token 不存在')
     return aiState()
   })
 

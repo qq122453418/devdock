@@ -7,7 +7,7 @@ import { controlFile, homeDir } from '../paths'
 import { getSettings, setNotice } from '../store'
 import { registerAllCommands, dispatch } from '../commands'
 import { allScopes, isTrustedSession, resolveToken, type AuthIdentity } from './control-auth'
-import { cancelPendingConfirmations, requestConfirmation } from './control-confirm'
+import { cancelPendingConfirmations, requestConfirmation as askConfirmation } from './control-confirm'
 import { handleMcp } from './mcp-server'
 import { getJob, onJobProgress } from './jobs'
 import type { CommandErrorCode, ControlFile } from '../../shared/control'
@@ -42,7 +42,7 @@ function authenticate(req: IncomingMessage): AuthIdentity | null {
   const token = bearerToken(req)
   if (!token) return null
   if (sameToken(info.token, token)) {
-    return { label: 'local-cli', preset: 'trusted', scopes: allScopes(), trusted: true }
+    return { id: 'local-cli', label: 'local-cli', preset: 'trusted', scopes: allScopes(), trusted: true }
   }
   return resolveToken(token)
 }
@@ -117,8 +117,13 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse): Promise<voi
     source,
     token: identity.label,
     scopes: identity.scopes,
-    allowDestructive: identity.trusted || isTrustedSession(),
-    requestConfirmation,
+    allowDestructive: identity.trusted || isTrustedSession(identity.id),
+    requestConfirmation: (request) =>
+      askConfirmation({
+        ...request,
+        tokenId: identity.id,
+        tokenLabel: identity.label
+      }),
     dryRun: options.dryRun === true,
     confirm: typeof options.confirm === 'string' ? options.confirm : undefined,
     wait: options.wait !== false,

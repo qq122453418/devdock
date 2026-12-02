@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import type {
   AiPreset,
   AiState,
   AiTokenCreated,
   AiTokenInfo,
   AiTrustedMode,
+  AiTrustedState,
   PreferencesState
 } from '../../../shared/types'
 
@@ -31,16 +32,20 @@ const days = ref(0)
 const created = ref<AiTokenCreated | null>(null)
 const revokeId = ref('')
 const confirmAll = ref(false)
-const trustedBusy = ref(false)
+const trustBusy = ref('')
 const portBusy = ref(false)
 
-const trustedLabel = computed(() => {
-  const trusted = state.value?.trusted
-  if (!trusted || trusted.mode === 'off') return '未开启'
-  if (trusted.mode === 'session') return '已开启（直到应用重启）'
-  const minutes = trusted.until ? Math.max(1, Math.ceil((trusted.until - Date.now()) / 60000)) : 0
-  return `已开启（剩余约 ${minutes} 分钟）`
-})
+function trustOf(id: string): AiTrustedState {
+  return state.value?.trusts[id] ?? { mode: 'off', until: null }
+}
+
+function trustLabel(id: string): string {
+  const trust = trustOf(id)
+  if (trust.mode === 'off') return '未开启'
+  if (trust.mode === 'session') return '直到重启'
+  const minutes = trust.until ? Math.max(1, Math.ceil((trust.until - Date.now()) / 60000)) : 0
+  return `30 分钟（剩余约 ${minutes} 分钟）`
+}
 
 function humanize(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -157,17 +162,22 @@ async function revokeAll(): Promise<void> {
   }
 }
 
-async function setTrusted(mode: AiTrustedMode): Promise<void> {
+async function setTrusted(id: string, mode: AiTrustedMode): Promise<void> {
   error.value = ''
-  trustedBusy.value = true
+  trustBusy.value = id
   try {
-    state.value = await window.api.aiSetTrusted(mode)
-    emit('toast', mode === 'off' ? '已关闭本次会话信任' : '本次会话信任已开启', 'ok')
+    state.value = await window.api.aiSetTrusted(id, mode)
+    const tokenName = state.value.tokens.find((token) => token.id === id)?.name ?? '该 token'
+    if (mode === 'off') {
+      emit('toast', `已关闭「${tokenName}」的信任`, 'ok')
+    } else {
+      emit('toast', `已为「${tokenName}」开启${mode === '30m' ? ' 30 分钟' : '本次会话'}信任`, 'ok')
+    }
   } catch (err) {
     error.value = humanize(err)
     emit('toast', humanize(err), 'err')
   } finally {
-    trustedBusy.value = false
+    trustBusy.value = ''
   }
 }
 
@@ -239,75 +249,82 @@ onMounted(() => void load())
           </section>
 
           <section class="group">
-            <h3>本次会话完全信任</h3>
-            <div class="row">
-              <span>当前状态：{{ trustedLabel }}</span>
-              <div class="segmented">
-                <button
-                  :class="{ active: state.trusted.mode === 'off' }"
-                  :disabled="trustedBusy"
-                  @click="setTrusted('off')"
-                >
-                  关闭
-                </button>
-                <button
-                  :class="{ active: state.trusted.mode === '30m' }"
-                  :disabled="trustedBusy"
-                  @click="setTrusted('30m')"
-                >
-                  30 分钟
-                </button>
-                <button
-                  :class="{ active: state.trusted.mode === 'session' }"
-                  :disabled="trustedBusy"
-                  @click="setTrusted('session')"
-                >
-                  直到重启
-                </button>
-              </div>
-            </div>
-            <p class="hint warn">开启后所有 AI token 的危险操作都不再弹窗；到期自动回到原档位，审计照常记录。</p>
-          </section>
-
-          <section class="group">
             <h3>已发放 token</h3>
             <p v-if="!state.tokens.length" class="hint">还没有发放 token。</p>
-            <div v-else class="token-list">
-              <div v-for="token in state.tokens" :key="token.id" class="token-row">
-                <div class="token-main">
-                  <strong>{{ token.name }}</strong>
-                  <span class="tag">{{ presetLabel(token.preset) }}</span>
-                  <span class="tag ghost-tag">{{ token.prefix }}…</span>
-                  <span v-if="expiring(token)" class="tag danger-tag">已过期</span>
-                </div>
-                <div class="token-meta">
-                  创建 {{ formatTime(token.createdAt) }} · 到期 {{ formatTime(token.expiresAt) }}
-                  <span v-if="token.lastUsedAt"> · 最近使用 {{ formatTime(token.lastUsedAt) }}</span>
-                </div>
-                <div class="token-actions">
-                  <template v-if="revokeId === token.id">
-                    <button class="danger tiny" @click="revoke(token.id)">确认收回</button>
-                    <button class="ghost tiny" @click="revokeId = ''">取消</button>
-                  </template>
-                  <button v-else class="ghost tiny" @click="revokeId = token.id">收回</button>
+            <template v-else>
+              <p class="hint">标准档 token 可单独开启信任，只影响该 token；30 分钟后自动恢复。</p>
+              <div class="token-list">
+                <div v-for="token in state.tokens" :key="token.id" class="token-row">
+                  <div class="token-main">
+                    <strong>{{ token.name }}</strong>
+                    <span class="tag">{{ presetLabel(token.preset) }}</span>
+                    <span class="tag ghost-tag">{{ token.prefix }}…</span>
+                    <span v-if="expiring(token)" class="tag danger-tag">已过期</span>
+                  </div>
+                  <div class="token-meta">
+                    创建 {{ formatTime(token.createdAt) }} · 到期 {{ formatTime(token.expiresAt) }}
+                    <span v-if="token.lastUsedAt"> · 最近使用 {{ formatTime(token.lastUsedAt) }}</span>
+                  </div>
+                  <div v-if="token.preset === 'standard'" class="trust-row">
+                    <span class="trust-text">信任：{{ trustLabel(token.id) }}</span>
+                    <div class="segmented trust-segmented">
+                      <button
+                        :class="{ active: trustOf(token.id).mode === 'off' }"
+                        :disabled="Boolean(trustBusy)"
+                        @click="setTrusted(token.id, 'off')"
+                      >
+                        关闭
+                      </button>
+                      <button
+                        :class="{ active: trustOf(token.id).mode === '30m' }"
+                        :disabled="Boolean(trustBusy)"
+                        @click="setTrusted(token.id, '30m')"
+                      >
+                        30 分钟
+                      </button>
+                      <button
+                        :class="{ active: trustOf(token.id).mode === 'session' }"
+                        :disabled="Boolean(trustBusy)"
+                        @click="setTrusted(token.id, 'session')"
+                      >
+                        直到重启
+                      </button>
+                    </div>
+                  </div>
+                  <div v-else class="trust-row">
+                    <span class="hint">
+                      {{
+                        token.preset === 'trusted'
+                          ? '完全信任档位：危险操作始终免弹窗'
+                          : '只读档位：没有危险操作'
+                      }}
+                    </span>
+                  </div>
+                  <div class="token-actions">
+                    <template v-if="revokeId === token.id">
+                      <button class="danger tiny" @click="revoke(token.id)">确认收回</button>
+                      <button class="ghost tiny" @click="revokeId = ''">取消</button>
+                    </template>
+                    <button v-else class="ghost tiny" @click="revokeId = token.id">收回</button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div class="end-row">
-              <template v-if="confirmAll">
-                <span class="hint">确认收回全部 AI token？</span>
-                <button class="danger tiny" @click="revokeAll">确认全部收回</button>
-                <button class="ghost tiny" @click="confirmAll = false">取消</button>
-              </template>
-              <button
-                v-else
-                class="ghost tiny"
-                :disabled="!state.tokens.length"
-                @click="confirmAll = true"
-              >
-                收回全部
-              </button>
-            </div>
+              <div class="end-row">
+                <template v-if="confirmAll">
+                  <span class="hint">确认收回全部 AI token？</span>
+                  <button class="danger tiny" @click="revokeAll">确认全部收回</button>
+                  <button class="ghost tiny" @click="confirmAll = false">取消</button>
+                </template>
+                <button
+                  v-else
+                  class="ghost tiny"
+                  :disabled="!state.tokens.length"
+                  @click="confirmAll = true"
+                >
+                  收回全部
+                </button>
+              </div>
+            </template>
           </section>
 
           <section class="group">
@@ -459,6 +476,30 @@ onMounted(() => void load())
 .segmented button.active {
   background: var(--accent-weak, rgba(87, 240, 171, 0.14));
   color: var(--text);
+}
+
+.trust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.trust-text {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.trust-segmented button {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.trust-row .hint {
+  margin: 0;
 }
 
 .token-list {

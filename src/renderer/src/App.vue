@@ -198,7 +198,7 @@ async function respondConfirmation(decision: AiConfirmationDecision): Promise<vo
   try {
     await window.api.aiRespondConfirmation(current.id, decision)
     if (decision === 'deny') showToast('已拒绝 AI 的危险操作')
-    else if (decision === 'trusted30') showToast('已允许，并开启 30 分钟会话信任')
+    else if (decision === 'trusted30') showToast(`已允许，并为「${current.tokenLabel}」开启 30 分钟信任`)
     else showToast('已允许本次操作')
   } catch (error) {
     showToast(humanize(error), 'err')
@@ -620,12 +620,13 @@ onBeforeUnmount(() => {
         <div class="confirm">
           <h2>AI 请求执行危险操作</h2>
           <p>
-            命令 <code>{{ confirmation.command }}</code>，目标
+            来自「<strong>{{ confirmation.tokenLabel }}</strong>」：命令
+            <code>{{ confirmation.command }}</code>，目标
             <strong>{{ confirmation.target }}</strong>。请确认这是你期望的操作。
           </p>
           <pre class="confirm-args">{{ JSON.stringify(confirmation.args, null, 2) }}</pre>
           <p class="confirm-note">
-            允许一次只放行本次；允许 30 分钟会开启「本次会话完全信任」，期间所有 AI 危险操作不再弹窗。
+            允许一次只放行本次；允许 30 分钟只会为「{{ confirmation.tokenLabel }}」开启信任，期间该 token 的危险操作不再弹窗。
           </p>
           <div class="confirm-foot">
             <button class="ghost" @click="respondConfirmation('deny')">拒绝</button>

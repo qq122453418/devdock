@@ -119,7 +119,8 @@ const api: DevDockApi = {
     ipcRenderer.invoke('ai:create-token', input),
   aiRevokeToken: (id: string): Promise<AiState> => ipcRenderer.invoke('ai:revoke-token', id),
   aiRevokeAllTokens: (): Promise<AiState> => ipcRenderer.invoke('ai:revoke-all-tokens'),
-  aiSetTrusted: (mode: AiTrustedMode): Promise<AiState> => ipcRenderer.invoke('ai:set-trusted', mode),
+  aiSetTrusted: (id: string, mode: AiTrustedMode): Promise<AiState> =>
+    ipcRenderer.invoke('ai:set-trusted', id, mode),
   onAiConfirmation: (cb: (request: AiConfirmationRequest) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, request: AiConfirmationRequest): void => cb(request)
     ipcRenderer.on('ai:confirmation', handler)

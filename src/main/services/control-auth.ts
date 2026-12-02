@@ -53,6 +53,8 @@ interface TokenFile {
 }
 
 export interface AuthIdentity {
+  /** GUI 发放的 token id；本地 CLI token 固定为 local-cli */
+  id: string
   label: string
   preset: AiPreset
   scopes: string[]
@@ -61,7 +63,8 @@ export interface AuthIdentity {
 
 let cache: StoredToken[] | null = null
 let lastPersistAt = 0
-let trustedUntil: number | null = null
+/** token id → 信任到期时间；只存在内存，SESSION 表示直到应用重启 */
+const trustedUntil = new Map<string, number>()
 
 const SESSION = -1
 
@@ -174,12 +177,14 @@ export function revokeToken(id: string): boolean {
   const index = tokens.findIndex((item) => item.id === id)
   if (index < 0) return false
   tokens.splice(index, 1)
+  trustedUntil.delete(id)
   persist()
   return true
 }
 
 export function revokeAllTokens(): void {
   load().splice(0, load().length)
+  trustedUntil.clear()
   persist()
 }
 
@@ -193,6 +198,7 @@ export function resolveToken(plain: string): AuthIdentity | null {
   token.lastUsedAt = Date.now()
   if (Date.now() - lastPersistAt > 60_000) persist()
   return {
+    id: token.id,
     label: token.name,
     preset: token.preset,
     scopes: [...token.scopes],
@@ -204,22 +210,25 @@ export function allScopes(): string[] {
   return [...PRESET_SCOPES.trusted]
 }
 
-export function setTrustedMode(mode: AiTrustedMode): AiTrustedState {
-  if (mode === 'off') trustedUntil = null
-  else if (mode === 'session') trustedUntil = SESSION
-  else if (mode === '30m') trustedUntil = Date.now() + 30 * 60_000
-  return trustedState()
+/** 设置某个 token 的信任窗口；token 不存在时返回 null */
+export function setTrustedMode(id: string, mode: AiTrustedMode): AiTrustedState | null {
+  if (!load().some((item) => item.id === id)) return null
+  if (mode === 'off') trustedUntil.delete(id)
+  else if (mode === 'session') trustedUntil.set(id, SESSION)
+  else if (mode === '30m') trustedUntil.set(id, Date.now() + 30 * 60_000)
+  return trustedState(id)
 }
 
-export function trustedState(): AiTrustedState {
-  if (trustedUntil === SESSION) return { mode: 'session', until: null }
-  if (trustedUntil && trustedUntil > Date.now()) {
-    return { mode: '30m', until: trustedUntil }
+export function trustedState(id: string): AiTrustedState {
+  const until = trustedUntil.get(id)
+  if (until === SESSION) return { mode: 'session', until: null }
+  if (until && until > Date.now()) {
+    return { mode: '30m', until }
   }
-  if (trustedUntil && trustedUntil !== SESSION) trustedUntil = null
+  if (until !== undefined) trustedUntil.delete(id)
   return { mode: 'off', until: null }
 }
 
-export function isTrustedSession(): boolean {
-  return trustedState().mode !== 'off'
+export function isTrustedSession(id: string): boolean {
+  return trustedState(id).mode !== 'off'
 }

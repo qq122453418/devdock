@@ -224,7 +224,7 @@ export interface DispatchOptions {
   timeoutSec?: number
   /** token 允许的 scope；省略表示不检查（GUI IPC） */
   scopes?: string[]
-  /** trusted 档位或本次会话完全信任：跳过 GUI 确认弹窗 */
+  /** trusted 档位或该 token 的信任窗口：跳过 GUI 确认弹窗 */
   allowDestructive?: boolean
   /** MCP 调用危险操作时请求 GUI 确认 */
   requestConfirmation?: (request: {
@@ -331,7 +331,7 @@ export async function dispatch(
             'CONFIRM_REQUIRED',
             `${name} 需要用户在 DevDock 窗口中确认`,
             { command: name, target, reason: 'timeout' },
-            ['在 DevDock 窗口的授权弹窗中允许一次，或开启本次会话完全信任']
+            ['在 DevDock 窗口的授权弹窗中允许一次，或为该 token 开启信任']
           )
         }
         confirmation = 'approved'

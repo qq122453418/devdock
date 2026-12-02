@@ -304,7 +304,7 @@ export interface AiTokenCreated {
   info: AiTokenInfo
 }
 
-/** 本次会话完全信任：off / 30 分钟 / 直到应用重启 */
+/** 某个 token 的会话信任：off / 30 分钟 / 直到应用重启 */
 export type AiTrustedMode = 'off' | '30m' | 'session'
 
 export interface AiTrustedState {
@@ -319,7 +319,8 @@ export interface AiState {
   /** MCP Streamable HTTP 端点 */
   mcpUrl: string
   tokens: AiTokenInfo[]
-  trusted: AiTrustedState
+  /** token id → 本次会话信任状态；只存在内存，不落盘 */
+  trusts: Record<string, AiTrustedState>
 }
 
 export interface AiConfirmationRequest {
@@ -329,6 +330,9 @@ export interface AiConfirmationRequest {
   risk: string
   /** 已脱敏的参数 */
   args: unknown
+  /** 发起请求的 token，用于把「允许 30 分钟」限定在该 token */
+  tokenId: string
+  tokenLabel: string
   expiresAt: number
 }
 
@@ -582,7 +586,7 @@ export interface DevDockApi {
   aiCreateToken(input: AiTokenCreateInput): Promise<AiTokenCreated>
   aiRevokeToken(id: string): Promise<AiState>
   aiRevokeAllTokens(): Promise<AiState>
-  aiSetTrusted(mode: AiTrustedMode): Promise<AiState>
+  aiSetTrusted(id: string, mode: AiTrustedMode): Promise<AiState>
   onAiConfirmation(cb: (request: AiConfirmationRequest) => void): () => void
   aiRespondConfirmation(id: string, decision: AiConfirmationDecision): Promise<void>
   config(): Promise<AppConfig>

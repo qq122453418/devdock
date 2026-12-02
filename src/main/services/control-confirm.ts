@@ -25,6 +25,8 @@ export function requestConfirmation(input: {
   target: string
   risk: string
   args: unknown
+  tokenId: string
+  tokenLabel: string
 }): Promise<Outcome> {
   if (!notifier) return Promise.resolve('timeout')
   const request: AiConfirmationRequest = {
@@ -33,6 +35,8 @@ export function requestConfirmation(input: {
     target: input.target,
     risk: input.risk,
     args: input.args,
+    tokenId: input.tokenId,
+    tokenLabel: input.tokenLabel,
     expiresAt: Date.now() + TIMEOUT_MS
   }
   return new Promise((resolve) => {
@@ -61,7 +65,7 @@ export function resolveConfirmation(id: string, decision: AiConfirmationDecision
     entry.resolve('denied')
     return true
   }
-  if (decision === 'trusted30') setTrustedMode('30m')
+  if (decision === 'trusted30') setTrustedMode(entry.request.tokenId, '30m')
   entry.resolve('approved')
   return true
 }

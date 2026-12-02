@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { dispatch, listCommandInfo } from '../commands'
 import { isTrustedSession, type AuthIdentity } from './control-auth'
-import { requestConfirmation } from './control-confirm'
+import { requestConfirmation as askConfirmation } from './control-confirm'
 
 const PROTOCOL_VERSION = '2024-11-05'
 const LOG_KINDS = ['nginx', 'php', 'mysql', 'redis', 'mongodb'] as const
@@ -26,8 +26,18 @@ function optionsOf(identity: AuthIdentity) {
     source: 'mcp' as const,
     token: identity.label,
     scopes: identity.scopes,
-    allowDestructive: identity.trusted || isTrustedSession(),
-    requestConfirmation
+    allowDestructive: identity.trusted || isTrustedSession(identity.id),
+    requestConfirmation: (request: {
+      command: string
+      target: string
+      risk: string
+      args: unknown
+    }) =>
+      askConfirmation({
+        ...request,
+        tokenId: identity.id,
+        tokenLabel: identity.label
+      })
   }
 }
 
