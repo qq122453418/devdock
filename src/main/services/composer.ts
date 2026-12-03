@@ -54,7 +54,8 @@ function escapeBatch(value: string): string {
 }
 
 /**
- * 生成 composer.bat：用默认 PHP 版本执行 phar，并把 COMPOSER_HOME 指到数据目录。
+ * 生成 composer.bat：按「COMPOSER_PHP → 终端 PATH 中的 php → DevDock 默认 PHP」的顺序选择解释器。
+ * 不把 Composer 绑死在默认版本上，项目在终端里切换 PHP 后 composer 会跟着用。
  * 批处理内的提示保持英文，避免 cmd 默认代码页把中文显示成乱码。
  */
 export function writeComposerWrapper(phpVersion: string): void {
@@ -64,10 +65,23 @@ export function writeComposerWrapper(phpVersion: string): void {
     '@echo off',
     'setlocal',
     `set "COMPOSER_HOME=${escapeBatch(composerHome)}"`,
+    'if defined COMPOSER_PHP (',
+    '  if exist "%COMPOSER_PHP%" (',
+    '    "%COMPOSER_PHP%" "%~dp0composer.phar" %*',
+    '    exit /b',
+    '  )',
+    '  echo [DevDock] COMPOSER_PHP is set but not found: %COMPOSER_PHP%>&2',
+    '  exit /b 1',
+    ')',
+    'where php >nul 2>nul',
+    'if not errorlevel 1 (',
+    '  php "%~dp0composer.phar" %*',
+    '  exit /b',
+    ')',
     `set "DEVDOCK_PHP=${escapeBatch(phpExe)}"`,
     'if not exist "%DEVDOCK_PHP%" (',
-    '  echo [DevDock] PHP not found: %DEVDOCK_PHP%>&2',
-    '  echo [DevDock] Install PHP in DevDock and set it as the default version.>&2',
+    '  echo [DevDock] PHP not found in PATH or DevDock runtime: %DEVDOCK_PHP%>&2',
+    '  echo [DevDock] Install PHP in DevDock or add php to PATH.>&2',
     '  exit /b 1',
     ')',
     '"%DEVDOCK_PHP%" "%~dp0composer.phar" %*',

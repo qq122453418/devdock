@@ -326,7 +326,8 @@ onMounted(() => void load())
           <p class="hint">
             PHP 会把配置同步到版本目录的 php.ini，命令行与站点使用同一套扩展；MySQL 多版本端口不是 3306 时，
             连接需加 <code>-P 端口</code>（例如 <code>mysql -h 127.0.0.1 -P 3307 -u root -p</code>）。
-            Composer 用默认 PHP 执行 composer.phar，全局缓存放在 <code>data\composer</code>。
+            Composer 优先使用终端 PATH 中的 <code>php</code>（便于项目指定版本），找不到时回退到默认 PHP；
+            也可设置环境变量 <code>COMPOSER_PHP</code> 指定解释器。全局缓存放在 <code>data\composer</code>。
           </p>
           <p v-if="envState?.portable" class="hint warn">
             U 盘 / 便携版：入口指向 <code>DevDock-Data\bin</code>。换电脑或盘符变化后需要在新机器上重新开启一次；
