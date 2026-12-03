@@ -115,6 +115,7 @@ const api: DevDockApi = {
   setGlobalCommand: (kind: GlobalCommandKind, enabled: boolean) =>
     ipcRenderer.invoke('env:set-command', kind, enabled),
   installComposer: () => ipcRenderer.invoke('env:install-composer'),
+  uninstallComposer: () => ipcRenderer.invoke('env:uninstall-composer'),
   aiState: (): Promise<AiState> => ipcRenderer.invoke('ai:state'),
   aiCreateToken: (input: AiTokenCreateInput): Promise<AiTokenCreated> =>
     ipcRenderer.invoke('ai:create-token', input),

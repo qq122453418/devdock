@@ -585,6 +585,7 @@ export interface DevDockApi {
   globalCommands(): Promise<GlobalCommandsState>
   setGlobalCommand(kind: GlobalCommandKind, enabled: boolean): Promise<GlobalCommandsState>
   installComposer(): Promise<GlobalCommandsState>
+  uninstallComposer(): Promise<GlobalCommandsState>
   aiState(): Promise<AiState>
   aiCreateToken(input: AiTokenCreateInput): Promise<AiTokenCreated>
   aiRevokeToken(id: string): Promise<AiState>

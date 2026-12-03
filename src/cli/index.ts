@@ -706,6 +706,7 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
       const action = sub ?? 'status'
       if (action === 'status') return { command: 'env.status', params: {} }
       if (action === 'install-composer') return { command: 'env.installComposer', params: {} }
+      if (action === 'uninstall-composer') return { command: 'env.uninstallComposer', params: {} }
       if (action === 'enable' || action === 'disable') {
         return {
           command: action === 'enable' ? 'env.enable' : 'env.disable',
@@ -714,7 +715,9 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           }
         }
       }
-      throw new Error('用法：devdock env <status|enable|disable|install-composer> [php|mysql|composer]')
+      throw new Error(
+        '用法：devdock env <status|enable|disable|install-composer|uninstall-composer> [php|mysql|composer]'
+      )
     }
     default:
       throw new Error(`未知命令：${group ?? ''}；运行 devdock --help 查看用法`)
@@ -818,7 +821,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   log read <nginx|php|mysql|redis> [--lines 200]
   job list | job get <jobId> | job cancel <jobId>
   config get | config set --config @配置.json
-  env status | env install-composer
+  env status | env install-composer | env uninstall-composer
   env enable|disable <php|mysql|composer> --confirm <php|mysql|composer>
   mcp --token <AI token>          stdio 客户端转接到本地 /mcp
 

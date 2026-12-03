@@ -1,4 +1,4 @@
-import { composerInstalled, installComposer } from '../services/composer'
+import { composerInstalled, installComposer, uninstallComposer } from '../services/composer'
 import { globalCommandsState, setGlobalCommand } from '../services/env-path'
 import { resolveActive } from '../services/runtime-manager'
 import type { GlobalCommandKind } from '../../shared/types'
@@ -66,6 +66,19 @@ export const envCommands: CommandDefinition<any, any>[] = [
     handler: async (_input: Record<string, unknown>, ctx) => {
       if (ctx.dryRun) return { dryRun: true, action: 'env.installComposer' }
       await installComposer()
+      return globalCommandsState()
+    }
+  },
+  {
+    name: 'env.uninstallComposer',
+    summary: '卸载 Composer：移出 PATH 并删除 phar；保留 data/composer 全局缓存',
+    scopes: ['env:write'],
+    risk: 'system',
+    inputSchema: { type: 'object', properties: {} },
+    handler: async (_input: Record<string, unknown>, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, action: 'env.uninstallComposer' }
+      await setGlobalCommand('composer', false)
+      uninstallComposer()
       return globalCommandsState()
     }
   }

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import {
   closeSync,
   createWriteStream,
@@ -29,6 +30,61 @@ const USER_AGENT =
 
 export function composerInstalled(): boolean {
   return existsSync(composerPhar)
+}
+
+/** 按包装脚本相同的顺序解析 PHP：COMPOSER_PHP → PATH 中的 php.exe → DevDock 默认版本 */
+function resolveComposerPhp(): string {
+  const explicit = process.env.COMPOSER_PHP?.trim()
+  if (explicit) return existsSync(explicit) ? explicit : ''
+  for (const entry of (process.env.PATH ?? '').split(';')) {
+    const dir = entry.trim().replace(/^"|"$/g, '')
+    if (!dir) continue
+    const candidate = join(dir, 'php.exe')
+    if (existsSync(candidate)) return candidate
+  }
+  const active = resolveActive('php')
+  return active ? join(versionDir('php', active), 'php.exe') : ''
+}
+
+let versionCache = { key: '', version: '' }
+
+/**
+ * 读取真实版本：用上面解析到的 PHP 执行 composer.phar --version。
+ * 结果按 phar 修改时间与 PHP 路径缓存，避免每次打开设置都启动 PHP。
+ */
+export function composerVersion(): string {
+  if (!composerInstalled()) return ''
+  let mtime = 0
+  try {
+    mtime = statSync(composerPhar).mtimeMs
+  } catch {
+    return ''
+  }
+  const php = resolveComposerPhp()
+  if (!php) return ''
+  const key = `${mtime}|${php}`
+  if (versionCache.key === key) return versionCache.version
+
+  let version = ''
+  try {
+    const output = execFileSync(php, [composerPhar, '--version'], {
+      encoding: 'utf8',
+      timeout: 15000,
+      windowsHide: true
+    })
+    const matched = output.match(/Composer version\s+([^\s]+)/i)
+    if (matched) version = matched[1]
+  } catch {
+    // 解释器不可用时不阻塞设置面板，界面回退显示「已安装」
+  }
+  versionCache = { key, version }
+  return version
+}
+
+/** 卸载 Composer：删除 phar 与包装脚本，保留 data/composer 里的全局缓存 */
+export function uninstallComposer(): void {
+  rmSync(composerDir, { recursive: true, force: true })
+  versionCache = { key: '', version: '' }
 }
 
 /** 校验下载结果确实是 PHP 脚本，避免把错误页当成 phar 安装 */
@@ -121,6 +177,7 @@ export async function installComposer(): Promise<void> {
     )
     if (!looksLikePhar(temp)) throw new Error('下载 Composer 失败：文件内容不是有效的 composer.phar')
     renameSync(temp, composerPhar)
+    versionCache = { key: '', version: '' }
     writeComposerWrapper(php)
   } finally {
     rmSync(temp, { force: true })

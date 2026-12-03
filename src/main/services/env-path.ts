@@ -14,7 +14,13 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { configDir, homeDir, portable, tmpDir } from '../paths'
-import { composerBat, composerInstalled, syncComposerWrapper, writeComposerWrapper } from './composer'
+import {
+  composerBat,
+  composerInstalled,
+  composerVersion,
+  syncComposerWrapper,
+  writeComposerWrapper
+} from './composer'
 import { phpIniPath, writePhpIni } from './config-generator'
 import { resolveActive, versionDir } from './runtime-manager'
 import type { GlobalCommandInfo, GlobalCommandKind, GlobalCommandsState } from '../../shared/types'
@@ -256,7 +262,7 @@ function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandI
       ...base,
       installed,
       available: installed && Boolean(resolveActive('php')),
-      version: installed ? '已安装' : '',
+      version: installed ? composerVersion() || '已安装' : '',
       target: composerBat
     }
   }

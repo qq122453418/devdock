@@ -102,10 +102,26 @@ async function toggleCommand(kind: GlobalCommandKind, event: Event): Promise<voi
 
 async function installComposer(): Promise<void> {
   error.value = ''
+  const hadComposer = Boolean(commandOf('composer')?.installed)
   composerBusy.value = true
   try {
     envState.value = await window.api.installComposer()
-    emit('toast', 'Composer 已安装', 'ok')
+    emit('toast', hadComposer ? 'Composer 已更新' : 'Composer 已安装', 'ok')
+  } catch (err) {
+    error.value = humanize(err)
+    emit('toast', humanize(err), 'err')
+    await loadEnv()
+  } finally {
+    composerBusy.value = false
+  }
+}
+
+async function uninstallComposer(): Promise<void> {
+  error.value = ''
+  composerBusy.value = true
+  try {
+    envState.value = await window.api.uninstallComposer()
+    emit('toast', 'Composer 已卸载', 'ok')
   } catch (err) {
     error.value = humanize(err)
     emit('toast', humanize(err), 'err')
@@ -294,16 +310,37 @@ onMounted(() => void load())
               <input
                 type="checkbox"
                 :checked="commandOf(kind)?.enabled ?? false"
-                :disabled="(!commandOf(kind)?.available && !commandOf(kind)?.enabled) || Boolean(envBusy[kind])"
+                :disabled="
+                  (!commandOf(kind)?.available && !commandOf(kind)?.enabled) ||
+                  Boolean(envBusy[kind]) ||
+                  (kind === 'composer' && composerBusy)
+                "
                 @change="toggleCommand(kind, $event)"
               />
               <span>{{ commandOf(kind)?.label ?? kind }}：加入全局命令（{{ kind }}）</span>
             </label>
-            <div v-if="kind === 'composer' && !commandOf(kind)?.installed" class="env-install">
-              <button class="ghost" :disabled="composerBusy" @click="installComposer">
+            <div v-if="kind === 'composer'" class="env-install">
+              <button
+                v-if="!commandOf(kind)?.installed"
+                class="ghost"
+                :disabled="composerBusy"
+                @click="installComposer"
+              >
                 {{ composerBusy ? '正在下载…' : '安装 Composer' }}
               </button>
-              <span class="hint">下载 composer.phar（约 3MB），需要先安装 PHP</span>
+              <template v-else>
+                <button class="ghost" :disabled="composerBusy" @click="installComposer">
+                  {{ composerBusy ? '正在下载…' : '升级 / 重新安装' }}
+                </button>
+                <button class="ghost" :disabled="composerBusy" @click="uninstallComposer">卸载</button>
+              </template>
+              <span class="hint">
+                {{
+                  commandOf(kind)?.installed
+                    ? '升级会重新下载最新稳定版 phar，保留 data/composer 缓存'
+                    : '下载 composer.phar（约 3MB），需要先安装 PHP'
+                }}
+              </span>
             </div>
             <p class="hint">当前版本：{{ commandOf(kind)?.version || '尚未安装' }}</p>
             <p class="hint">PATH 入口：<code>{{ commandOf(kind)?.entry || '—' }}</code></p>
