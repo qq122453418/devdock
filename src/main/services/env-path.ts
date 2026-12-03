@@ -22,7 +22,7 @@ import {
   writeComposerWrapper
 } from './composer'
 import { phpIniPath, writePhpIni } from './config-generator'
-import { resolveActive, versionDir } from './runtime-manager'
+import { listInstalled, resolveActive, versionDir } from './runtime-manager'
 import type { GlobalCommandInfo, GlobalCommandKind, GlobalCommandsState } from '../../shared/types'
 
 /** 读取当前用户 PATH；输出 base64，避免编码问题 */
@@ -220,6 +220,20 @@ function syncPhpCliIni(version: string): void {
   }
 }
 
+/**
+ * 每个已安装版本都同步一份 php.ini 到自己的版本目录：
+ * CLI 不带 -c，只认 exe 同目录，与是否开启全局命令无关。
+ */
+function syncAllPhpCliInis(): void {
+  for (const version of listInstalled('php')) {
+    try {
+      syncPhpCliIni(version)
+    } catch {
+      // 单个版本同步失败不影响其他版本与启动流程
+    }
+  }
+}
+
 function expandEntry(entry: string): string {
   const text = entry.trim().replace(/^"|"$/g, '')
   return text.replace(/%([^%]+)%/g, (match, name: string) => process.env[name] ?? match)
@@ -314,7 +328,7 @@ export async function setGlobalCommand(
       const version = resolveActive(kind)
       if (!version) throw new Error(`还没有安装 ${label(kind)}，安装后再开启全局命令`)
       ensureCommandLink(kind, version)
-      if (kind === 'php') syncPhpCliIni(version)
+      if (kind === 'php') syncAllPhpCliInis()
     }
     const next = mergePathValue(current, [entry], 'prepend')
     if (next !== current) await writeUserPath(next)
@@ -334,9 +348,11 @@ export async function setGlobalCommand(
 
 /**
  * 启动 / 切换默认版本 / 安装 / 删除版本后维护入口：
- * PATH 里已启用的服务重新指向当前默认版本，并同步 PHP 命令行 ini。
+ * PATH 里已启用的服务重新指向当前默认版本；PHP 所有已安装版本同步命令行 ini。
  */
 export async function syncGlobalCommands(): Promise<void> {
+  // 先补齐每个版本的 php.ini，PATH 读取失败也要执行
+  syncAllPhpCliInis()
   let pathValue = ''
   try {
     pathValue = await readUserPath()
@@ -363,7 +379,6 @@ export async function syncGlobalCommands(): Promise<void> {
     }
     try {
       ensureCommandLink(kind, version)
-      if (kind === 'php') syncPhpCliIni(version)
     } catch {
       // 启动时修复失败不阻塞应用；设置面板会显示实际状态
     }
