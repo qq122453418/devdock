@@ -21,7 +21,7 @@ import {
   syncComposerWrapper,
   writeComposerWrapper
 } from './composer'
-import { phpIniPath, writePhpIni } from './config-generator'
+import { ensureMysqlIni, myIniPath, phpIniPath, writePhpIni } from './config-generator'
 import { listInstalled, resolveActive, versionDir } from './runtime-manager'
 import type { GlobalCommandInfo, GlobalCommandKind, GlobalCommandsState } from '../../shared/types'
 
@@ -196,14 +196,10 @@ function ensureCommandLink(kind: GlobalCommandKind, version: string): void {
 }
 
 /**
- * PHP 命令行默认在 php.exe 所在目录找 php.ini。
- * 优先把版本目录的 php.ini 硬链接到 gen 配置，配置改动会实时同步；
- * 硬链接不可用时退回复制。
+ * 把 gen 配置同步到命令行可发现的路径：优先硬链接（内容实时一致），
+ * 目标已存在且不是链接时退回复制，避免留下两份不同步的内容。
  */
-function syncPhpCliIni(version: string): void {
-  const source = phpIniPath(version)
-  if (!existsSync(source)) writePhpIni(version)
-  const target = join(versionDir('php', version), 'php.ini')
+function linkOrCopyFile(source: string, target: string): void {
   if (existsSync(target)) {
     try {
       if (statSync(target).nlink > 1) return
@@ -221,6 +217,17 @@ function syncPhpCliIni(version: string): void {
 }
 
 /**
+ * PHP 命令行默认在 php.exe 所在目录找 php.ini。
+ * 优先把版本目录的 php.ini 硬链接到 gen 配置，配置改动会实时同步；
+ * 硬链接不可用时退回复制。
+ */
+function syncPhpCliIni(version: string): void {
+  const source = phpIniPath(version)
+  if (!existsSync(source)) writePhpIni(version)
+  linkOrCopyFile(source, join(versionDir('php', version), 'php.ini'))
+}
+
+/**
  * 每个已安装版本都同步一份 php.ini 到自己的版本目录：
  * CLI 不带 -c，只认 exe 同目录，与是否开启全局命令无关。
  */
@@ -231,6 +238,61 @@ function syncAllPhpCliInis(): void {
     } catch {
       // 单个版本同步失败不影响其他版本与启动流程
     }
+  }
+}
+
+/**
+ * MySQL 客户端按 basedir 找 my.ini：直接跑版本目录的 exe 时 basedir 是版本目录，
+ * 经 bin/mysql junction 调用时 basedir 是 bin。两处都放，CLI 都能读到 [client] 端口。
+ */
+function syncMysqlCliIni(version: string): void {
+  const source = myIniPath(version)
+  if (!existsSync(source)) ensureMysqlIni(version)
+  linkOrCopyFile(source, join(versionDir('mysql', version), 'my.ini'))
+}
+
+/** bin/my.ini 跟随默认 MySQL 版本，切换默认版本后重建链接 */
+function syncMysqlDefaultCliIni(version: string): void {
+  const target = join(homeDir, 'bin', 'my.ini')
+  if (!version) {
+    try {
+      if (existsSync(target) && statSync(target).nlink > 1) unlinkSync(target)
+    } catch {
+      // 没有默认版本时清理失败不影响启动
+    }
+    return
+  }
+  const source = myIniPath(version)
+  if (!existsSync(source)) ensureMysqlIni(version)
+  mkdirSync(join(homeDir, 'bin'), { recursive: true })
+  if (existsSync(target)) {
+    try {
+      if (statSync(target).ino !== 0 && statSync(target).ino === statSync(source).ino) return
+    } catch {
+      // 读不到 inode 时按需要重建处理
+    }
+    // 先断开旧链接再建，避免写入时连带改到上一个版本的目标文件
+    unlinkSync(target)
+  }
+  try {
+    linkSync(source, target)
+  } catch {
+    copyFileSync(source, target)
+  }
+}
+
+function syncAllMysqlCliInis(): void {
+  for (const version of listInstalled('mysql')) {
+    try {
+      syncMysqlCliIni(version)
+    } catch {
+      // 单个版本同步失败不影响其他版本与启动流程
+    }
+  }
+  try {
+    syncMysqlDefaultCliIni(resolveActive('mysql'))
+  } catch {
+    // bin/my.ini 重建失败不阻塞启动
   }
 }
 
@@ -329,6 +391,7 @@ export async function setGlobalCommand(
       if (!version) throw new Error(`还没有安装 ${label(kind)}，安装后再开启全局命令`)
       ensureCommandLink(kind, version)
       if (kind === 'php') syncAllPhpCliInis()
+      if (kind === 'mysql') syncAllMysqlCliInis()
     }
     const next = mergePathValue(current, [entry], 'prepend')
     if (next !== current) await writeUserPath(next)
@@ -348,11 +411,12 @@ export async function setGlobalCommand(
 
 /**
  * 启动 / 切换默认版本 / 安装 / 删除版本后维护入口：
- * PATH 里已启用的服务重新指向当前默认版本；PHP 所有已安装版本同步命令行 ini。
+ * PATH 里已启用的服务重新指向当前默认版本；PHP / MySQL 所有已安装版本同步命令行配置。
  */
 export async function syncGlobalCommands(): Promise<void> {
-  // 先补齐每个版本的 php.ini，PATH 读取失败也要执行
+  // 先补齐各版本配置，PATH 读取失败也要执行
   syncAllPhpCliInis()
+  syncAllMysqlCliInis()
   let pathValue = ''
   try {
     pathValue = await readUserPath()
