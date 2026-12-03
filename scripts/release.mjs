@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
+import { DEFAULT_ATTACH_QUOTA, ensureAttachmentQuota } from './release-quota.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkgFile = join(root, 'package.json')
@@ -210,6 +211,31 @@ async function api(pathname, init = {}) {
   return fetch(`${base}${pathname}${separator}access_token=${encodeURIComponent(token)}`, init)
 }
 
+/** Gitee 普通仓库附件总配额 1GB；推荐项目 / GVP 可用 GITEE_ATTACH_QUOTA 覆盖 */
+const attachQuota = Number(envValue('GITEE_ATTACH_QUOTA')) || DEFAULT_ATTACH_QUOTA
+
+async function listReleases() {
+  const response = await api(`/repos/${repo}/releases?per_page=100`)
+  if (!response.ok) throw new Error(`读取 Release 列表失败：${response.status} ${await response.text()}`)
+  const data = await response.json().catch(() => [])
+  return Array.isArray(data) ? data : []
+}
+
+async function listReleaseAttachments(releaseId) {
+  const response = await api(`/repos/${repo}/releases/${releaseId}/attach_files`)
+  const data = response.ok ? await response.json().catch(() => []) : []
+  return Array.isArray(data) ? data : []
+}
+
+async function deleteReleaseAttachment(releaseId, file) {
+  const response = await api(`/repos/${repo}/releases/${releaseId}/attach_files/${file.id}`, {
+    method: 'DELETE'
+  })
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`删除附件 ${file.name} 失败：${response.status} ${await response.text()}`)
+  }
+}
+
 try {
   let release = null
   let response = await api(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
@@ -247,6 +273,7 @@ try {
   const listed = attachments.ok ? await attachments.json().catch(() => []) : []
   const existing = Array.isArray(listed) ? listed : []
 
+  const uploads = []
   for (const asset of [
     { file: guiZip, name: basename(guiZip) },
     { file: cliZip, name: basename(cliZip) }
@@ -255,7 +282,21 @@ try {
       console.warn(`缺少产物，跳过上传：${asset.file}`)
       continue
     }
-    const { file, name } = asset
+    uploads.push({ ...asset, size: statSync(asset.file).size })
+  }
+
+  await ensureAttachmentQuota({
+    quota: attachQuota,
+    currentReleaseId: release.id,
+    currentFiles: existing,
+    uploads,
+    listReleases,
+    listAttachments: listReleaseAttachments,
+    deleteAttachment: deleteReleaseAttachment,
+    log: (message) => console.log(message)
+  })
+
+  for (const { file, name } of uploads) {
     const old = existing.find((item) => item.name === name)
     if (old) {
       await api(`/repos/${repo}/releases/${release.id}/attach_files/${old.id}`, { method: 'DELETE' })
