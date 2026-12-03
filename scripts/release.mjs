@@ -220,7 +220,7 @@ try {
       response = await api(`/repos/${repo}/releases/${found.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `DevDock ${tag}`, body, prerelease: false })
+        body: JSON.stringify({ tag_name: tag, name: `DevDock ${tag}`, body, prerelease: false })
       })
       if (!response.ok) throw new Error(`更新 Release 失败：${response.status} ${await response.text()}`)
       release = await response.json()
