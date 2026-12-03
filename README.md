@@ -22,7 +22,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
 - 开发同步：BrowserSync 监听站点目录自动刷新，可配置端口、访问路径与局域网
 - 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf / mongod.conf，手改内容保留
-- 全局命令：把 `php` / `mysql` 加入当前用户 PATH，切换默认版本自动跟随
+- 全局命令：把 `php` / `mysql` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键下载，使用默认 PHP 运行
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
 - 更新提示：启动时检查 Gitee 最新版本，有新版本时在版本号旁显示提示，点击打开发布页
 - 命令行与 AI：本地控制服务、CLI、MCP 接入

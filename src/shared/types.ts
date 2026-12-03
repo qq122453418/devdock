@@ -248,7 +248,7 @@ export interface PreferencesState extends AppPreferences {
   controlPortActive: number
 }
 
-export type GlobalCommandKind = 'php' | 'mysql'
+export type GlobalCommandKind = 'php' | 'mysql' | 'composer'
 
 /** 某个服务的全局命令状态（写入当前用户 PATH） */
 export interface GlobalCommandInfo {
@@ -258,6 +258,8 @@ export interface GlobalCommandInfo {
   enabled: boolean
   /** 是否有可用的默认版本 */
   available: boolean
+  /** Composer 等独立工具是否已下载安装；PHP / MySQL 不填 */
+  installed?: boolean
   /** 当前默认版本 */
   version: string
   /** 加入 PATH 的稳定入口目录 */
@@ -582,6 +584,7 @@ export interface DevDockApi {
   updatePreferences(patch: Partial<AppPreferences>): Promise<PreferencesState>
   globalCommands(): Promise<GlobalCommandsState>
   setGlobalCommand(kind: GlobalCommandKind, enabled: boolean): Promise<GlobalCommandsState>
+  installComposer(): Promise<GlobalCommandsState>
   aiState(): Promise<AiState>
   aiCreateToken(input: AiTokenCreateInput): Promise<AiTokenCreated>
   aiRevokeToken(id: string): Promise<AiState>

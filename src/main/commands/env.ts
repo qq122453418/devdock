@@ -1,3 +1,4 @@
+import { composerInstalled, installComposer } from '../services/composer'
 import { globalCommandsState, setGlobalCommand } from '../services/env-path'
 import { resolveActive } from '../services/runtime-manager'
 import type { GlobalCommandKind } from '../../shared/types'
@@ -5,14 +6,14 @@ import { notFound, type CommandDefinition } from './types'
 
 const KIND_PROPERTY = {
   type: 'string' as const,
-  enum: ['php', 'mysql'],
+  enum: ['php', 'mysql', 'composer'],
   description: '命令类型'
 }
 
 export const envCommands: CommandDefinition<any, any>[] = [
   {
     name: 'env.status',
-    summary: '查看 PHP / MySQL 全局命令是否已加入当前用户 PATH',
+    summary: '查看 PHP / MySQL / Composer 全局命令是否已加入当前用户 PATH',
     scopes: ['env:read'],
     risk: 'read',
     inputSchema: { type: 'object', properties: {} },
@@ -30,7 +31,12 @@ export const envCommands: CommandDefinition<any, any>[] = [
       required: ['kind']
     },
     handler: async (input: { kind: GlobalCommandKind }, ctx) => {
-      if (!resolveActive(input.kind)) throw notFound(`还没有安装 ${input.kind}，安装后再开启全局命令`)
+      if (input.kind === 'composer') {
+        if (!composerInstalled()) throw notFound('还没有安装 Composer，安装后再开启全局命令')
+        if (!resolveActive('php')) throw notFound('Composer 需要 PHP，请先安装并设置默认 PHP 版本')
+      } else if (!resolveActive(input.kind)) {
+        throw notFound(`还没有安装 ${input.kind}，安装后再开启全局命令`)
+      }
       if (ctx.dryRun) return { dryRun: true, action: 'env.enable', kind: input.kind }
       return setGlobalCommand(input.kind, true)
     }
@@ -49,6 +55,18 @@ export const envCommands: CommandDefinition<any, any>[] = [
     handler: async (input: { kind: GlobalCommandKind }, ctx) => {
       if (ctx.dryRun) return { dryRun: true, action: 'env.disable', kind: input.kind }
       return setGlobalCommand(input.kind, false)
+    }
+  },
+  {
+    name: 'env.installComposer',
+    summary: '下载并安装 Composer（需要先安装 PHP）',
+    scopes: ['env:write'],
+    risk: 'system',
+    inputSchema: { type: 'object', properties: {} },
+    handler: async (_input: Record<string, unknown>, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, action: 'env.installComposer' }
+      await installComposer()
+      return globalCommandsState()
     }
   }
 ]

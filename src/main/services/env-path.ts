@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { configDir, homeDir, portable, tmpDir } from '../paths'
+import { composerBat, composerInstalled, syncComposerWrapper, writeComposerWrapper } from './composer'
 import { phpIniPath, writePhpIni } from './config-generator'
 import { resolveActive, versionDir } from './runtime-manager'
 import type { GlobalCommandInfo, GlobalCommandKind, GlobalCommandsState } from '../../shared/types'
@@ -141,15 +142,19 @@ export function commandEntry(kind: GlobalCommandKind): string {
 }
 
 function commandTarget(kind: GlobalCommandKind, version: string): string {
+  if (kind === 'composer') return composerBat
   return kind === 'php' ? versionDir('php', version) : join(versionDir('mysql', version), 'bin')
 }
 
 function label(kind: GlobalCommandKind): string {
-  return kind === 'php' ? 'PHP' : 'MySQL'
+  if (kind === 'php') return 'PHP'
+  if (kind === 'mysql') return 'MySQL'
+  return 'Composer'
 }
 
-/** 只删除 DevDock 创建的 junction；真实目录不碰 */
+/** 只删除 DevDock 创建的 junction；真实目录不碰（Composer 目录里是安装文件，始终保留） */
 function removeCommandLink(kind: GlobalCommandKind): void {
+  if (kind === 'composer') return
   const entry = commandEntry(kind)
   let info
   try {
@@ -162,6 +167,10 @@ function removeCommandLink(kind: GlobalCommandKind): void {
 }
 
 function ensureCommandLink(kind: GlobalCommandKind, version: string): void {
+  if (kind === 'composer') {
+    writeComposerWrapper(version)
+    return
+  }
   const entry = commandEntry(kind)
   const target = commandTarget(kind, version)
   if (!existsSync(target)) throw new Error(`全局命令目标不存在：${target}`)
@@ -210,15 +219,22 @@ function expandEntry(entry: string): string {
   return text.replace(/%([^%]+)%/g, (match, name: string) => process.env[name] ?? match)
 }
 
+const COMMAND_EXECUTABLES: Record<GlobalCommandKind, string[]> = {
+  php: ['php.exe'],
+  mysql: ['mysql.exe'],
+  // Composer 官方 Windows 包里有 bat / cmd / exe 三种形式
+  composer: ['composer.bat', 'composer.cmd', 'composer.exe']
+}
+
 function findConflicts(pathValue: string, kind: GlobalCommandKind): string[] {
-  const exe = kind === 'php' ? 'php.exe' : 'mysql.exe'
+  const executables = COMMAND_EXECUTABLES[kind]
   const ours = normalizeEntry(commandEntry(kind))
   const found = new Set<string>()
   for (const entry of pathEntries(pathValue)) {
     if (!entry.trim() || normalizeEntry(entry) === ours) continue
     const dir = expandEntry(entry)
     try {
-      if (existsSync(join(dir, exe))) found.add(dir)
+      if (executables.some((exe) => existsSync(join(dir, exe)))) found.add(dir)
     } catch {
       // 无法访问的 PATH 条目跳过
     }
@@ -227,16 +243,29 @@ function findConflicts(pathValue: string, kind: GlobalCommandKind): string[] {
 }
 
 function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandInfo {
-  const version = resolveActive(kind)
-  return {
+  const base = {
     kind,
     label: label(kind),
     enabled: pathHasEntry(pathValue, commandEntry(kind)),
+    entry: commandEntry(kind),
+    conflicts: findConflicts(pathValue, kind)
+  }
+  if (kind === 'composer') {
+    const installed = composerInstalled()
+    return {
+      ...base,
+      installed,
+      available: installed && Boolean(resolveActive('php')),
+      version: installed ? '已安装' : '',
+      target: composerBat
+    }
+  }
+  const version = resolveActive(kind)
+  return {
+    ...base,
     available: Boolean(version),
     version,
-    entry: commandEntry(kind),
-    target: version ? commandTarget(kind, version) : '',
-    conflicts: findConflicts(pathValue, kind)
+    target: version ? commandTarget(kind, version) : ''
   }
 }
 
@@ -249,36 +278,49 @@ export async function globalCommandsState(): Promise<GlobalCommandsState> {
     error = caught instanceof Error ? caught.message : String(caught)
   }
   return {
-    commands: [commandInfo(pathValue, 'php'), commandInfo(pathValue, 'mysql')],
+    commands: [
+      commandInfo(pathValue, 'php'),
+      commandInfo(pathValue, 'mysql'),
+      commandInfo(pathValue, 'composer')
+    ],
     portable,
     error: error || undefined
   }
 }
 
-/** 开启 / 关闭某个服务的全局命令：只增删当前用户 PATH 中 DevDock 的两条入口 */
+/** 开启 / 关闭全局命令：只增删当前用户 PATH 中 DevDock 的入口 */
 export async function setGlobalCommand(
   kind: GlobalCommandKind,
   enabled: boolean
 ): Promise<GlobalCommandsState> {
-  if (kind !== 'php' && kind !== 'mysql') throw new Error('未知命令类型')
+  if (kind !== 'php' && kind !== 'mysql' && kind !== 'composer') throw new Error('未知命令类型')
   const current = await readUserPath()
   backupUserPath(current)
   const entry = commandEntry(kind)
 
   if (enabled) {
-    const version = resolveActive(kind)
-    if (!version) throw new Error(`还没有安装 ${label(kind)}，安装后再开启全局命令`)
-    ensureCommandLink(kind, version)
-    if (kind === 'php') syncPhpCliIni(version)
+    if (kind === 'composer') {
+      if (!composerInstalled()) throw new Error('还没有安装 Composer，安装后再开启全局命令')
+      const php = resolveActive('php')
+      if (!php) throw new Error('Composer 需要 PHP，请先安装并设置默认 PHP 版本')
+      ensureCommandLink('composer', php)
+    } else {
+      const version = resolveActive(kind)
+      if (!version) throw new Error(`还没有安装 ${label(kind)}，安装后再开启全局命令`)
+      ensureCommandLink(kind, version)
+      if (kind === 'php') syncPhpCliIni(version)
+    }
     const next = mergePathValue(current, [entry], 'prepend')
     if (next !== current) await writeUserPath(next)
   } else {
     const next = mergePathValue(current, [entry], 'remove')
     if (next !== current) await writeUserPath(next)
-    try {
-      removeCommandLink(kind)
-    } catch {
-      // 非 DevDock 创建的入口目录保留，交给用户处理
+    if (kind !== 'composer') {
+      try {
+        removeCommandLink(kind)
+      } catch {
+        // 非 DevDock 创建的入口目录保留，交给用户处理
+      }
     }
   }
   return globalCommandsState()
@@ -295,7 +337,7 @@ export async function syncGlobalCommands(): Promise<void> {
   } catch {
     return
   }
-  for (const kind of ['php', 'mysql'] as GlobalCommandKind[]) {
+  for (const kind of ['php', 'mysql'] as const) {
     if (!pathHasEntry(pathValue, commandEntry(kind))) {
       try {
         removeCommandLink(kind)
@@ -318,6 +360,14 @@ export async function syncGlobalCommands(): Promise<void> {
       if (kind === 'php') syncPhpCliIni(version)
     } catch {
       // 启动时修复失败不阻塞应用；设置面板会显示实际状态
+    }
+  }
+  // Composer 没有版本目录，PATH 已启用时按当前默认 PHP 重写包装脚本
+  if (pathHasEntry(pathValue, commandEntry('composer'))) {
+    try {
+      syncComposerWrapper()
+    } catch {
+      // 同上，失败留给设置面板提示
     }
   }
 }

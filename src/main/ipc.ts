@@ -688,8 +688,10 @@ export function registerIpc(): void {
 
   ipcMain.handle('env:commands', () => invoke('env.status'))
 
+  ipcMain.handle('env:install-composer', () => invoke('env.installComposer'))
+
   ipcMain.handle('env:set-command', async (_event, kind: unknown, enabled: unknown) => {
-    if (kind !== 'php' && kind !== 'mysql') throw new Error('未知命令类型')
+    if (kind !== 'php' && kind !== 'mysql' && kind !== 'composer') throw new Error('未知命令类型')
     if (typeof enabled !== 'boolean') throw new Error('参数错误')
     return invoke(enabled ? 'env.enable' : 'env.disable', { kind })
   })

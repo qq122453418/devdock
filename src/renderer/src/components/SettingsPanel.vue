@@ -24,13 +24,14 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'ui', label: '界面' }
 ]
 
-const COMMAND_KINDS: GlobalCommandKind[] = ['php', 'mysql']
+const COMMAND_KINDS: GlobalCommandKind[] = ['php', 'mysql', 'composer']
 
 const tab = ref<Tab>('general')
 const config = ref<AppConfig | null>(null)
 const pref = ref<PreferencesState | null>(null)
 const envState = ref<GlobalCommandsState | null>(null)
 const envBusy = ref<Partial<Record<GlobalCommandKind, boolean>>>({})
+const composerBusy = ref(false)
 const error = ref('')
 const busy = ref(false)
 
@@ -81,7 +82,7 @@ async function toggleCommand(kind: GlobalCommandKind, event: Event): Promise<voi
   try {
     envState.value = await window.api.setGlobalCommand(kind, enabled)
     const info = commandOf(kind)
-    const name = kind === 'php' ? 'PHP' : 'MySQL'
+    const name = info?.label ?? kind
     if (enabled) {
       const conflict = info?.conflicts.length
         ? `；检测到已有 ${name} 命令：${info.conflicts.join('、')}，DevDock 的入口已置顶`
@@ -96,6 +97,21 @@ async function toggleCommand(kind: GlobalCommandKind, event: Event): Promise<voi
     await loadEnv()
   } finally {
     envBusy.value[kind] = false
+  }
+}
+
+async function installComposer(): Promise<void> {
+  error.value = ''
+  composerBusy.value = true
+  try {
+    envState.value = await window.api.installComposer()
+    emit('toast', 'Composer 已安装', 'ok')
+  } catch (err) {
+    error.value = humanize(err)
+    emit('toast', humanize(err), 'err')
+    await loadEnv()
+  } finally {
+    composerBusy.value = false
   }
 }
 
@@ -268,7 +284,7 @@ onMounted(() => void load())
 
         <template v-else-if="tab === 'env'">
           <p class="hint">
-            把 PHP / MySQL 的稳定入口加入<strong>当前用户 PATH</strong>（不是系统 PATH），只新增下面两条；
+            把 PHP / MySQL / Composer 的稳定入口加入<strong>当前用户 PATH</strong>（不是系统 PATH），只新增下面几条；
             切换默认版本时入口自动跟随，新开的终端即可使用。修改前会把原 PATH 备份到 config 目录。
           </p>
           <p v-if="envState?.error" class="hint warn">读取用户 PATH 失败：{{ envState.error }}</p>
@@ -283,18 +299,34 @@ onMounted(() => void load())
               />
               <span>{{ commandOf(kind)?.label ?? kind }}：加入全局命令（{{ kind }}）</span>
             </label>
+            <div v-if="kind === 'composer' && !commandOf(kind)?.installed" class="env-install">
+              <button class="ghost" :disabled="composerBusy" @click="installComposer">
+                {{ composerBusy ? '正在下载…' : '安装 Composer' }}
+              </button>
+              <span class="hint">下载 composer.phar（约 3MB），需要先安装 PHP</span>
+            </div>
             <p class="hint">当前版本：{{ commandOf(kind)?.version || '尚未安装' }}</p>
             <p class="hint">PATH 入口：<code>{{ commandOf(kind)?.entry || '—' }}</code></p>
             <p class="hint">实际指向：<code>{{ commandOf(kind)?.target || '—' }}</code></p>
             <p v-if="commandOf(kind)?.conflicts.length" class="hint warn">
               检测到已有命令：{{ commandOf(kind)?.conflicts.join('、') }}；开启后 DevDock 的入口会排在最前面。
             </p>
-            <p v-if="!commandOf(kind)?.available" class="hint warn">还没有可用版本，安装后才能开启。</p>
+            <p v-if="kind === 'composer' && !commandOf(kind)?.installed" class="hint warn">
+              还没有安装 Composer，先点击上方按钮下载安装。
+            </p>
+            <p
+              v-else-if="kind === 'composer' && !commandOf(kind)?.available"
+              class="hint warn"
+            >
+              Composer 需要 PHP，请先安装并设置默认 PHP 版本。
+            </p>
+            <p v-else-if="!commandOf(kind)?.available" class="hint warn">还没有可用版本，安装后才能开启。</p>
           </section>
 
           <p class="hint">
             PHP 会把配置同步到版本目录的 php.ini，命令行与站点使用同一套扩展；MySQL 多版本端口不是 3306 时，
             连接需加 <code>-P 端口</code>（例如 <code>mysql -h 127.0.0.1 -P 3307 -u root -p</code>）。
+            Composer 用默认 PHP 执行 composer.phar，全局缓存放在 <code>data\composer</code>。
           </p>
           <p v-if="envState?.portable" class="hint warn">
             U 盘 / 便携版：入口指向 <code>DevDock-Data\bin</code>。换电脑或盘符变化后需要在新机器上重新开启一次；
@@ -491,6 +523,17 @@ onMounted(() => void load())
 
 .hint.warn {
   color: var(--error-text);
+}
+
+.env-install {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.env-install button {
+  font-size: 12px;
+  padding: 4px 10px;
 }
 
 .hint code {
