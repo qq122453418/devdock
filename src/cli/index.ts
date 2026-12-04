@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { controlFile, homeDir } from '../main/paths'
+import { describeCron } from '../shared/cron-text'
 import type { ControlFile, ControlResult } from '../shared/control'
 
 const START_TIMEOUT_MS = 40_000
@@ -897,7 +898,7 @@ function formatResult(request: Request, data: unknown): string {
         const runtime = runtimeOf(task.id)
         const schedule =
           task.kind === 'cron'
-            ? task.cron
+            ? describeCron(task.cron)
             : task.autoStart
               ? '随 DevDock 启动'
               : '手动启动'

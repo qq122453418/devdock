@@ -2,7 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { askConfirm } from './confirm'
 import { cronError } from '../../../shared/cron'
+import {
+  buildCron,
+  describeCron,
+  parseCronToForm,
+  WEEKDAY_NAMES
+} from '../../../shared/cron-text'
 import { splitCommandLine } from '../../../shared/site-task'
+import type { CronMode } from '../../../shared/cron-text'
 import type {
   SiteConfig,
   SiteTaskConfig,
@@ -28,7 +35,13 @@ const form = ref({
   kind: 'cron' as 'cron' | 'queue',
   name: '',
   command: '',
-  cron: '* * * * *',
+  cronMode: 'everyMinute' as CronMode,
+  cronEveryMinutes: 5,
+  cronMinute: 0,
+  cronTime: '00:00',
+  cronWeekday: 1,
+  cronDay: 1,
+  cronCustom: '* * * * *',
   enabled: true,
   autoStart: true,
   autoRestart: true
@@ -45,12 +58,45 @@ let timer: ReturnType<typeof setInterval> | null = null
 
 const tasks = computed(() => state.value?.tasks ?? [])
 
-const CRON_PRESETS = [
-  { label: '每分钟', value: '* * * * *' },
-  { label: '每 5 分钟', value: '*/5 * * * *' },
-  { label: '每小时', value: '0 * * * *' },
-  { label: '每天零点', value: '0 0 * * *' }
+const CRON_MODES: Array<{ value: CronMode; label: string }> = [
+  { value: 'everyMinute', label: '每分钟' },
+  { value: 'everyNMinutes', label: '每 N 分钟' },
+  { value: 'hourly', label: '每小时' },
+  { value: 'daily', label: '每天' },
+  { value: 'weekly', label: '每周' },
+  { value: 'monthly', label: '每月' },
+  { value: 'custom', label: '自定义 cron' }
 ]
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function parseTime(text: string): { hour: number; minute: number } {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text)
+  if (!match) return { hour: 0, minute: 0 }
+  return { hour: Number(match[1]), minute: Number(match[2]) }
+}
+
+function cronFromForm(): string {
+  if (form.value.cronMode === 'custom') return form.value.cronCustom.trim()
+  const time = parseTime(form.value.cronTime)
+  return buildCron({
+    mode: form.value.cronMode,
+    everyMinutes: form.value.cronEveryMinutes,
+    hour: time.hour,
+    minute: form.value.cronMode === 'hourly' ? form.value.cronMinute : time.minute,
+    weekday: form.value.cronWeekday,
+    day: form.value.cronDay,
+    custom: form.value.cronCustom
+  })
+}
+
+const schedulePreview = computed(() => {
+  const expression = cronFromForm()
+  if (!expression) return '请填写 cron 表达式'
+  return `${describeCron(expression)}（${expression}）`
+})
 
 function humanize(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -81,7 +127,7 @@ function statusText(task: SiteTaskConfig): string {
 }
 
 function scheduleText(task: SiteTaskConfig): string {
-  if (task.kind === 'cron') return task.cron
+  if (task.kind === 'cron') return describeCron(task.cron)
   const parts = [task.autoStart ? '随 DevDock 启动' : '手动启动']
   if (task.autoRestart) parts.push('崩溃重启')
   return parts.join(' · ')
@@ -122,7 +168,13 @@ function startNew(): void {
     kind: 'cron',
     name: '',
     command: '',
-    cron: '* * * * *',
+    cronMode: 'everyMinute',
+    cronEveryMinutes: 5,
+    cronMinute: 0,
+    cronTime: '00:00',
+    cronWeekday: 1,
+    cronDay: 1,
+    cronCustom: '* * * * *',
     enabled: true,
     autoStart: true,
     autoRestart: true
@@ -133,11 +185,18 @@ function startNew(): void {
 
 function startEdit(task: SiteTaskConfig): void {
   editingId.value = task.id
+  const schedule = parseCronToForm(task.cron)
   form.value = {
     kind: task.kind,
     name: task.name,
     command: task.command,
-    cron: task.cron || '* * * * *',
+    cronMode: schedule.mode,
+    cronEveryMinutes: schedule.everyMinutes,
+    cronMinute: schedule.minute,
+    cronTime: `${pad(schedule.hour)}:${pad(schedule.minute)}`,
+    cronWeekday: schedule.weekday,
+    cronDay: schedule.day,
+    cronCustom: schedule.custom || task.cron || '* * * * *',
     enabled: task.kind === 'cron' ? task.enabled : true,
     autoStart: task.autoStart,
     autoRestart: task.autoRestart
@@ -169,7 +228,7 @@ async function submit(): Promise<void> {
     formError.value = humanize(err)
     return
   }
-  const cron = form.value.cron.trim()
+  const cron = cronFromForm()
   if (form.value.kind === 'cron') {
     const invalid = cronError(cron)
     if (invalid) {
@@ -357,17 +416,51 @@ onBeforeUnmount(() => {
           </label>
 
           <template v-if="form.kind === 'cron'">
-            <label>
-              执行计划（5 字段 cron：分 时 日 月 周）
-              <div class="tasks-inline">
-                <select v-model="form.cron">
-                  <option v-for="preset in CRON_PRESETS" :key="preset.value" :value="preset.value">
-                    {{ preset.label }}
+            <div class="tasks-cron-grid">
+              <label>
+                执行频率
+                <select v-model="form.cronMode">
+                  <option v-for="mode in CRON_MODES" :key="mode.value" :value="mode.value">
+                    {{ mode.label }}
                   </option>
                 </select>
-                <input v-model="form.cron" placeholder="* * * * *" />
-              </div>
+              </label>
+              <label v-if="form.cronMode === 'everyNMinutes'">
+                间隔分钟（2-59）
+                <input v-model.number="form.cronEveryMinutes" type="number" min="2" max="59" />
+              </label>
+              <label v-else-if="form.cronMode === 'hourly'">
+                每小时第几分钟（0-59）
+                <input v-model.number="form.cronMinute" type="number" min="0" max="59" />
+              </label>
+              <label
+                v-else-if="
+                  form.cronMode === 'daily' ||
+                  form.cronMode === 'weekly' ||
+                  form.cronMode === 'monthly'
+                "
+              >
+                执行时间
+                <input v-model="form.cronTime" type="time" />
+              </label>
+              <label v-if="form.cronMode === 'weekly'">
+                星期
+                <select v-model.number="form.cronWeekday">
+                  <option v-for="(name, index) in WEEKDAY_NAMES" :key="name" :value="index">
+                    {{ name }}
+                  </option>
+                </select>
+              </label>
+              <label v-if="form.cronMode === 'monthly'">
+                每月几号（1-31）
+                <input v-model.number="form.cronDay" type="number" min="1" max="31" />
+              </label>
+            </div>
+            <label v-if="form.cronMode === 'custom'">
+              cron 表达式
+              <input v-model="form.cronCustom" placeholder="*/5 * * * *" />
             </label>
+            <div class="tasks-field-hint tasks-preview">计划：{{ schedulePreview }}</div>
             <label class="tasks-check">
               <input v-model="form.enabled" type="checkbox" />
               启用定时执行
@@ -586,14 +679,19 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 
-.tasks-inline {
+.tasks-cron-grid {
   display: grid;
-  grid-template-columns: 150px 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
-.tasks-inline select {
-  width: 100%;
+.tasks-cron-grid label {
+  margin-bottom: 0;
+}
+
+.tasks-preview {
+  margin: -4px 0 10px;
 }
 
 .tasks-checks {
