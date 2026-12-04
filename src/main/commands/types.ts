@@ -11,6 +11,8 @@ export type CommandScope =
   | 'version:write'
   | 'site:read'
   | 'site:write'
+  | 'task:read'
+  | 'task:write'
   | 'db:read'
   | 'db:write'
   | 'log:read'

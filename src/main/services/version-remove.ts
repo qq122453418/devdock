@@ -16,6 +16,7 @@ import {
 } from '../store'
 import { isInstalled, listInstalled, versionDir } from './runtime-manager'
 import { manager } from './process-manager'
+import { stopTasksUsingPhp } from './task-manager'
 import { mongoConfPath, myIniPath, phpIniPath, redisConfPath, writeNginxConf } from './config-generator'
 import type { RemoveVersionOptions, ServiceKind } from '../../shared/types'
 
@@ -60,6 +61,8 @@ export async function removeVersion(
     if (usedBy.length) {
       throw new Error(`站点「${usedBy.join('、')}」仍在使用 PHP ${version}，请先改成其他版本`)
     }
+    // 队列 / 正在执行的定时任务会占用 php.exe，先停掉再删目录
+    await stopTasksUsingPhp(version)
   }
 
   if (kind === 'nginx') {

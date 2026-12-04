@@ -11,6 +11,13 @@ import { ensureMysqlPorts } from './services/mysql-ports'
 import { ensureRedisPorts } from './services/redis-ports'
 import { syncGlobalCommands } from './services/env-path'
 import { stopAllSyncs } from './services/sync-manager'
+import {
+  cleanupStaleQueues,
+  startAutoTasks,
+  startScheduler,
+  stopAllTasks,
+  stopScheduler
+} from './services/task-manager'
 import { isInstalled, resolveActive } from './services/runtime-manager'
 import { getSettings, setLastRunning, setNotice, setWindowBounds } from './store'
 import type { ServiceKind } from '../shared/types'
@@ -104,6 +111,7 @@ function trayImagePath(): string {
 
 async function startAllServices(): Promise<void> {
   await manager.startAll()
+  startAutoTasks()
   setLastRunning(manager.runningVersions())
 }
 
@@ -158,7 +166,9 @@ function createTray(): void {
     {
       label: '停止全部服务',
       click: () => {
-        void manager.stopAll().then(() => setLastRunning(manager.runningVersions()))
+        void stopAllTasks()
+          .then(() => manager.stopAll())
+          .then(() => setLastRunning(manager.runningVersions()))
       }
     },
     { type: 'separator' },
@@ -200,14 +210,17 @@ if (!app.requestSingleInstanceLock()) {
       setNotice(`环境目录包含非 ASCII 字符（${homeDir}），Nginx / MySQL 可能无法启动；建议把 DevDock-Data 放到纯英文路径`)
     }
     await manager.adoptExisting().catch(() => undefined)
+    await cleanupStaleQueues().catch(() => undefined)
     // 先补齐版本端口映射，主界面版本列表才能直接显示每个版本的端口
     await ensurePhpPorts().catch(() => undefined)
     await ensureMysqlPorts().catch(() => undefined)
     await ensureRedisPorts().catch(() => undefined)
+    startScheduler()
     createWindow()
     createTray()
     void syncGlobalCommands()
     void startAutoServices()
+    startAutoTasks()
   })
 
   /** 退出前确保子进程全部回收，避免残留 nginx / mysqld */
@@ -220,7 +233,10 @@ if (!app.requestSingleInstanceLock()) {
     stopControlServer()
     cancelAllJobs()
     stopAllSyncs()
-    manager.stopAll().finally(() => app.quit())
+    stopScheduler()
+    void stopAllTasks().finally(() => {
+      manager.stopAll().finally(() => app.quit())
+    })
   })
 
   app.on('will-quit', () => {

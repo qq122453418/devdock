@@ -1,0 +1,652 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { askConfirm } from './confirm'
+import { cronError } from '../../../shared/cron'
+import { splitCommandLine } from '../../../shared/site-task'
+import type {
+  SiteConfig,
+  SiteTaskConfig,
+  SiteTaskInput,
+  SiteTaskRuntime,
+  SiteTasksState
+} from '../../../shared/types'
+
+const props = defineProps<{ site: SiteConfig }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'toast', text: string, type: 'ok' | 'err'): void
+}>()
+
+const state = ref<SiteTasksState | null>(null)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+
+const formOpen = ref(false)
+const editingId = ref('')
+const form = ref({
+  kind: 'cron' as 'cron' | 'queue',
+  name: '',
+  command: '',
+  cron: '* * * * *',
+  enabled: true,
+  autoStart: true,
+  autoRestart: true
+})
+const formError = ref('')
+
+const logTaskId = ref('')
+const logTaskName = ref('')
+const logText = ref('')
+const logError = ref('')
+const logLoading = ref(false)
+
+let timer: ReturnType<typeof setInterval> | null = null
+
+const tasks = computed(() => state.value?.tasks ?? [])
+
+const CRON_PRESETS = [
+  { label: '每分钟', value: '* * * * *' },
+  { label: '每 5 分钟', value: '*/5 * * * *' },
+  { label: '每小时', value: '0 * * * *' },
+  { label: '每天零点', value: '0 0 * * *' }
+]
+
+function humanize(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  return raw.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
+function runtimeOf(id: string): SiteTaskRuntime | undefined {
+  return state.value?.runtimes.find((item) => item.taskId === id)
+}
+
+function formatTime(ts?: number): string {
+  if (!ts) return ''
+  return new Date(ts).toLocaleString('zh-CN', { hour12: false })
+}
+
+function statusText(task: SiteTaskConfig): string {
+  const runtime = runtimeOf(task.id)
+  if (runtime?.running) {
+    if (task.kind === 'queue') return `运行中${runtime.pid ? ` PID ${runtime.pid}` : ''}`
+    return '执行中'
+  }
+  if (runtime?.lastError) return `错误：${runtime.lastError}`
+  if (task.kind === 'queue') {
+    return runtime?.lastExitCode !== undefined ? `已停止（上次退出码 ${runtime.lastExitCode}）` : '已停止'
+  }
+  if (!task.enabled) return '已暂停'
+  return runtime?.nextRunAt ? `下次 ${formatTime(runtime.nextRunAt)}` : '等待调度'
+}
+
+function scheduleText(task: SiteTaskConfig): string {
+  if (task.kind === 'cron') return task.cron
+  const parts = [task.autoStart ? '随 DevDock 启动' : '手动启动']
+  if (task.autoRestart) parts.push('崩溃重启')
+  return parts.join(' · ')
+}
+
+async function load(silent = false): Promise<void> {
+  if (!silent) loading.value = true
+  try {
+    state.value = await window.api.tasksList(props.site.id)
+    if (!silent) error.value = ''
+  } catch (err) {
+    error.value = humanize(err)
+  } finally {
+    if (!silent) loading.value = false
+  }
+}
+
+async function action(run: () => Promise<SiteTasksState>, success: string): Promise<boolean> {
+  busy.value = true
+  error.value = ''
+  try {
+    state.value = await run()
+    emit('toast', success, 'ok')
+    return true
+  } catch (err) {
+    const message = humanize(err)
+    error.value = message
+    emit('toast', message, 'err')
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function startNew(): void {
+  editingId.value = ''
+  form.value = {
+    kind: 'cron',
+    name: '',
+    command: '',
+    cron: '* * * * *',
+    enabled: true,
+    autoStart: true,
+    autoRestart: true
+  }
+  formError.value = ''
+  formOpen.value = true
+}
+
+function startEdit(task: SiteTaskConfig): void {
+  editingId.value = task.id
+  form.value = {
+    kind: task.kind,
+    name: task.name,
+    command: task.command,
+    cron: task.cron || '* * * * *',
+    enabled: task.kind === 'cron' ? task.enabled : true,
+    autoStart: task.autoStart,
+    autoRestart: task.autoRestart
+  }
+  formError.value = ''
+  formOpen.value = true
+}
+
+function closeForm(): void {
+  formOpen.value = false
+  formError.value = ''
+}
+
+async function submit(): Promise<void> {
+  formError.value = ''
+  const name = form.value.name.trim()
+  const command = form.value.command.trim()
+  if (!name) {
+    formError.value = '请填写任务名称'
+    return
+  }
+  if (!command) {
+    formError.value = '请填写传给 PHP 的参数'
+    return
+  }
+  try {
+    splitCommandLine(command)
+  } catch (err) {
+    formError.value = humanize(err)
+    return
+  }
+  const cron = form.value.cron.trim()
+  if (form.value.kind === 'cron') {
+    const invalid = cronError(cron)
+    if (invalid) {
+      formError.value = invalid
+      return
+    }
+  }
+
+  const input: SiteTaskInput = {
+    id: editingId.value || undefined,
+    siteId: props.site.id,
+    kind: form.value.kind,
+    name,
+    command,
+    cron: form.value.kind === 'cron' ? cron : '',
+    enabled: form.value.kind === 'cron' ? form.value.enabled : false,
+    autoStart: form.value.kind === 'queue' ? form.value.autoStart : false,
+    autoRestart: form.value.kind === 'queue' ? form.value.autoRestart : false
+  }
+  const ok = await action(() => window.api.taskSave(input), editingId.value ? '任务已更新' : '任务已创建')
+  if (ok) closeForm()
+}
+
+async function removeTask(task: SiteTaskConfig): Promise<void> {
+  const ok = await askConfirm(`删除任务「${task.name}」？运行中的队列会先停止。`, {
+    title: '删除任务',
+    okText: '删除',
+    danger: true
+  })
+  if (!ok) return
+  const done = await action(() => window.api.taskRemove(task.id), '任务已删除')
+  if (done && logTaskId.value === task.id) closeLog()
+}
+
+async function toggleQueue(task: SiteTaskConfig): Promise<void> {
+  const runtime = runtimeOf(task.id)
+  if (runtime?.running) {
+    await action(() => window.api.taskStop(task.id), '队列已停止')
+  } else {
+    await action(() => window.api.taskStart(task.id), '队列已启动')
+  }
+}
+
+async function runNow(task: SiteTaskConfig): Promise<void> {
+  await action(() => window.api.taskRun(task.id), task.kind === 'queue' ? '队列已启动' : '已开始执行')
+}
+
+async function refreshLog(): Promise<void> {
+  if (!logTaskId.value) return
+  logLoading.value = true
+  logError.value = ''
+  try {
+    logText.value = await window.api.taskLog(logTaskId.value, 300)
+  } catch (err) {
+    logError.value = humanize(err)
+  } finally {
+    logLoading.value = false
+  }
+}
+
+async function openLog(task: SiteTaskConfig): Promise<void> {
+  logTaskId.value = task.id
+  logTaskName.value = task.name
+  logText.value = ''
+  await refreshLog()
+}
+
+function closeLog(): void {
+  logTaskId.value = ''
+  logTaskName.value = ''
+  logText.value = ''
+  logError.value = ''
+}
+
+onMounted(() => {
+  void load()
+  timer = setInterval(() => void load(true), 2000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+  timer = null
+})
+</script>
+
+<template>
+  <div class="tasks-mask" @click.self="emit('close')">
+    <section class="tasks-dialog">
+      <header class="tasks-head">
+        <div>
+          <h3>站点任务 · {{ site.name }}</h3>
+          <p class="tasks-hint">
+            PHP {{ site.phpVersion || '默认版本' }} · 工作目录 {{ site.root }}
+          </p>
+        </div>
+        <div class="tasks-head-actions">
+          <button class="ghost tiny" @click="startNew">新建任务</button>
+          <button class="ghost tiny" @click="emit('close')">关闭</button>
+        </div>
+      </header>
+
+      <div class="tasks-body">
+        <div v-if="error" class="tasks-error">{{ error }}</div>
+
+        <table v-if="tasks.length" class="tasks-table">
+          <thead>
+            <tr>
+              <th>任务</th>
+              <th>类型</th>
+              <th>命令</th>
+              <th>计划</th>
+              <th>状态</th>
+              <th class="tasks-actions-col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="task in tasks" :key="task.id">
+              <td>
+                <strong>{{ task.name }}</strong>
+                <span v-if="task.kind === 'queue' && task.autoStart" class="tasks-tag">自启</span>
+              </td>
+              <td>{{ task.kind === 'cron' ? '定时' : '队列' }}</td>
+              <td class="tasks-command" :title="task.command">{{ task.command }}</td>
+              <td>{{ scheduleText(task) }}</td>
+              <td :class="{ 'tasks-running': runtimeOf(task.id)?.running, 'tasks-failed': runtimeOf(task.id)?.lastError }">
+                {{ statusText(task) }}
+                <div v-if="runtimeOf(task.id)?.restarts" class="tasks-sub">
+                  已自动重启 {{ runtimeOf(task.id)?.restarts }} 次
+                </div>
+              </td>
+              <td class="tasks-actions">
+                <button
+                  v-if="task.kind === 'cron'"
+                  class="ghost tiny"
+                  :disabled="busy"
+                  @click="runNow(task)"
+                >
+                  执行
+                </button>
+                <button
+                  v-if="task.kind === 'queue'"
+                  class="ghost tiny"
+                  :disabled="busy"
+                  @click="toggleQueue(task)"
+                >
+                  {{ runtimeOf(task.id)?.running ? '停止' : '启动' }}
+                </button>
+                <button class="ghost tiny" :disabled="busy" @click="startEdit(task)">编辑</button>
+                <button class="ghost tiny" :disabled="busy" @click="openLog(task)">日志</button>
+                <button class="danger tiny" :disabled="busy" @click="removeTask(task)">删除</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else-if="!loading" class="tasks-empty">
+          还没有任务。定时任务适合 `artisan schedule:run`，队列适合 `artisan queue:work`。
+        </p>
+
+        <form v-if="formOpen" class="tasks-form" @submit.prevent="submit">
+          <h4>{{ editingId ? '编辑任务' : '新建任务' }}</h4>
+          <div v-if="formError" class="tasks-error">{{ formError }}</div>
+          <div class="tasks-grid">
+            <label>
+              任务类型
+              <select v-model="form.kind">
+                <option value="cron">定时任务</option>
+                <option value="queue">队列进程</option>
+              </select>
+            </label>
+            <label>
+              任务名称
+              <input v-model="form.name" maxlength="40" placeholder="例如：每分钟调度 / 队列监听" />
+            </label>
+          </div>
+
+          <label>
+            传给 PHP 的参数
+            <input
+              v-model="form.command"
+              placeholder="artisan schedule:run 或 artisan queue:work --tries=3"
+            />
+            <span class="tasks-field-hint">
+              前面会自动拼接站点 PHP 版本对应的 php.exe，工作目录为站点根目录；不支持 shell 管道。
+            </span>
+          </label>
+
+          <template v-if="form.kind === 'cron'">
+            <label>
+              执行计划（5 字段 cron：分 时 日 月 周）
+              <div class="tasks-inline">
+                <select v-model="form.cron">
+                  <option v-for="preset in CRON_PRESETS" :key="preset.value" :value="preset.value">
+                    {{ preset.label }}
+                  </option>
+                </select>
+                <input v-model="form.cron" placeholder="* * * * *" />
+              </div>
+            </label>
+            <label class="tasks-check">
+              <input v-model="form.enabled" type="checkbox" />
+              启用定时执行
+            </label>
+          </template>
+
+          <template v-else>
+            <div class="tasks-checks">
+              <label class="tasks-check">
+                <input v-model="form.autoStart" type="checkbox" />
+                随 DevDock 启动
+              </label>
+              <label class="tasks-check">
+                <input v-model="form.autoRestart" type="checkbox" />
+                崩溃后自动重启
+              </label>
+            </div>
+          </template>
+
+          <div class="tasks-form-actions">
+            <button type="button" class="ghost tiny" @click="closeForm">取消</button>
+            <button type="submit" class="primary" :disabled="busy">保存</button>
+          </div>
+        </form>
+
+        <section v-if="logTaskId" class="tasks-log">
+          <div class="tasks-log-head">
+            <strong>日志 · {{ logTaskName }}</strong>
+            <div>
+              <button class="ghost tiny" :disabled="logLoading" @click="refreshLog">刷新</button>
+              <button class="ghost tiny" @click="closeLog">关闭</button>
+            </div>
+          </div>
+          <div v-if="logError" class="tasks-error">{{ logError }}</div>
+          <pre>{{ logText || '暂无日志' }}</pre>
+        </section>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.tasks-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 8, 12, 0.72);
+}
+
+.tasks-dialog {
+  width: min(980px, 94vw);
+  height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.tasks-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tasks-head h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.tasks-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.tasks-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tasks-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px 20px;
+}
+
+.tasks-error {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--error-text);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.tasks-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.tasks-table th,
+.tasks-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.tasks-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.tasks-command {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.tasks-actions-col {
+  width: 260px;
+}
+
+.tasks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tasks-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tasks-running {
+  color: var(--accent);
+}
+
+.tasks-failed {
+  color: var(--error-text);
+}
+
+.tasks-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tasks-empty {
+  margin: 20px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.tasks-form {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.tasks-form h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.tasks-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tasks-form input,
+.tasks-form select {
+  padding: 6px 9px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.tasks-form input:focus,
+.tasks-form select:focus {
+  border-color: var(--accent);
+}
+
+.tasks-grid {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 10px;
+}
+
+.tasks-inline {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 8px;
+}
+
+.tasks-inline select {
+  width: 100%;
+}
+
+.tasks-checks {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 10px;
+}
+
+.tasks-check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+  margin-bottom: 6px !important;
+  color: var(--text) !important;
+}
+
+.tasks-field-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tasks-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tasks-log {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.tasks-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.tasks-log pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 260px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>

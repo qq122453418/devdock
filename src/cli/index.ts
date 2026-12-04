@@ -24,6 +24,12 @@ const BOOLEAN_FLAGS = new Set([
   'read-only',
   'ssl',
   'no-ssl',
+  'enable',
+  'disable',
+  'auto-start',
+  'no-auto-start',
+  'auto-restart',
+  'no-auto-restart',
   'help'
 ])
 
@@ -427,6 +433,55 @@ function refParams(args: ParsedArgs): Record<string, unknown> {
   return { ref: required(value, '缺少站点标识（id / 名称 / 域名）') }
 }
 
+function taskRefParams(args: ParsedArgs): Record<string, unknown> {
+  const value = args.words[2] ?? flag(args, 'id') ?? flag(args, 'name')
+  const params: Record<string, unknown> = {
+    ref: required(value, '缺少任务 id 或名称')
+  }
+  if (flag(args, 'site')) params.site = flag(args, 'site')
+  return params
+}
+
+async function resolveSiteId(info: ControlFile, ref: string): Promise<string> {
+  const result = await rpc(info, 'site.get', { ref }, {})
+  if (!result.ok) throw new CliError(result.error.code, result.error.message)
+  const id = (result.data as { id?: unknown }).id
+  if (typeof id !== 'string' || !id) throw new Error(`站点不存在：${ref}`)
+  return id
+}
+
+async function taskInput(args: ParsedArgs, info: ControlFile, base?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const next: Record<string, unknown> = base ? { ...base } : {}
+  if (flag(args, 'id')) next.id = flag(args, 'id')
+  if (flag(args, 'site')) next.siteId = await resolveSiteId(info, required(flag(args, 'site'), '缺少 --site'))
+  if (flag(args, 'kind')) next.kind = flag(args, 'kind')
+  if (flag(args, 'name')) next.name = flag(args, 'name')
+  if (flag(args, 'command') !== undefined) next.command = flag(args, 'command')
+  if (flag(args, 'cron') !== undefined) next.cron = flag(args, 'cron')
+  if (args.boolean.has('enable')) next.enabled = true
+  if (args.boolean.has('disable')) next.enabled = false
+  if (args.boolean.has('auto-start')) next.autoStart = true
+  if (args.boolean.has('no-auto-start')) next.autoStart = false
+  if (args.boolean.has('auto-restart')) next.autoRestart = true
+  if (args.boolean.has('no-auto-restart')) next.autoRestart = false
+  return next
+}
+
+async function loadTask(args: ParsedArgs, info: ControlFile): Promise<Record<string, unknown>> {
+  const site = flag(args, 'site')
+  const result = await rpc(info, 'task.list', site ? { site } : {}, {})
+  if (!result.ok) throw new CliError(result.error.code, result.error.message)
+  const tasks = (result.data as { tasks?: Array<Record<string, unknown>> }).tasks ?? []
+  const value = required(
+    args.words[2] ?? flag(args, 'id') ?? flag(args, 'name'),
+    '缺少任务 id 或名称'
+  )
+  const matches = tasks.filter((task) => task.id === value || task.name === value)
+  if (!matches.length) throw new Error(`任务不存在：${value}`)
+  if (matches.length > 1) throw new Error('存在多个同名任务，请提供 id 或 --site')
+  return matches[0]
+}
+
 async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Request> {
   const [group, sub] = args.words
   const kind = args.words[2] ?? flag(args, 'kind')
@@ -570,6 +625,38 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
         }
         default:
           throw new Error('用法：devdock site <list|get|create|update|remove|hosts|sync>')
+      }
+    case 'task':
+      switch (sub) {
+        case 'list': {
+          const site = flag(args, 'site') ?? args.words[2]
+          return { command: 'task.list', params: site ? { site } : {} }
+        }
+        case 'add': {
+          const task = await taskInput(args, info)
+          if (!task.siteId) throw new Error('缺少 --site（站点 id / 名称 / 域名）')
+          if (!task.kind) throw new Error('缺少 --kind（cron / queue）')
+          if (!task.name) throw new Error('缺少 --name')
+          if (!task.command) throw new Error('缺少 --command（传给 PHP 的参数）')
+          return { command: 'task.save', params: { task } }
+        }
+        case 'update': {
+          const current = await loadTask(args, info)
+          const task = await taskInput(args, info, current)
+          return { command: 'task.save', params: { task } }
+        }
+        case 'remove':
+        case 'run':
+        case 'start':
+        case 'stop':
+          return { command: `task.${sub}`, params: taskRefParams(args) }
+        case 'log':
+          return {
+            command: 'task.log',
+            params: { ...taskRefParams(args), lines: numberFlag(args, 'lines') }
+          }
+        default:
+          throw new Error('用法：devdock task <list|add|update|remove|run|start|stop|log>')
       }
     case 'db':
       switch (sub) {
@@ -780,6 +867,49 @@ function formatResult(request: Request, data: unknown): string {
       )
       .join('\n')
   }
+  if (request.command === 'task.log') return (data as { text: string }).text
+  if (request.command === 'task.list') {
+    const result = data as {
+      tasks: Array<{
+        id: string
+        siteId: string
+        kind: string
+        name: string
+        command: string
+        cron: string
+        autoStart: boolean
+      }>
+      runtimes: Array<{
+        taskId: string
+        running: boolean
+        pid?: number
+        nextRunAt?: number
+        lastExitCode?: number
+        lastError?: string
+        restarts: number
+      }>
+    }
+    if (!result.tasks.length) return '还没有站点任务'
+    const runtimeOf = (id: string): (typeof result.runtimes)[number] | undefined =>
+      result.runtimes.find((item) => item.taskId === id)
+    return result.tasks
+      .map((task) => {
+        const runtime = runtimeOf(task.id)
+        const schedule =
+          task.kind === 'cron'
+            ? task.cron
+            : task.autoStart
+              ? '随 DevDock 启动'
+              : '手动启动'
+        const status = runtime?.running
+          ? `运行中${runtime.pid ? ` PID ${runtime.pid}` : ''}`
+          : runtime?.lastError
+            ? `失败：${runtime.lastError}`
+            : '已停止'
+        return `${task.name}  [${task.kind}]  ${schedule}  ${status}  ${task.command}`
+      })
+      .join('\n')
+  }
   if (request.command === 'db.list') {
     const databases = (data as { databases: string[] }).databases
     return databases.length ? databases.join('\n') : '没有数据库'
@@ -809,6 +939,11 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   site list|get|create|update|remove
   site hosts apply|restore|preview
   site sync <站点> on|off
+  task list [站点] | task add --site <站点> --kind cron|queue --name <名称> --command <PHP 参数>
+  task update <任务> [--command ...] [--cron ...] [--enable|--disable]
+  task remove <任务> --confirm <任务名>
+  task run|start|stop <任务>
+  task log <任务> [--lines 200]
   db overview|list|tables <库>|table <库> <表>
   db query "<只读 SQL>" [--database 库]
   db query-write "<SQL>" --database 库 --confirm <库>

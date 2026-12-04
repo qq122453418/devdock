@@ -3,6 +3,7 @@ import { systemCommands } from './system'
 import { serviceCommands } from './service'
 import { versionCommands } from './version'
 import { siteCommands } from './site'
+import { taskCommands } from './task'
 import { dbCommands } from './db'
 import { logCommands } from './log'
 import { configCommands } from './config'
@@ -20,6 +21,7 @@ export function registerAllCommands(): void {
     ...serviceCommands,
     ...versionCommands,
     ...siteCommands,
+    ...taskCommands,
     ...dbCommands,
     ...logCommands,
     ...configCommands,

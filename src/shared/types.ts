@@ -201,6 +201,60 @@ export interface SiteInput {
   ssl: boolean
 }
 
+export type SiteTaskKind = 'cron' | 'queue'
+
+/** 站点级任务：定时任务或队列常驻进程 */
+export interface SiteTaskConfig {
+  id: string
+  siteId: string
+  kind: SiteTaskKind
+  name: string
+  /** 传给 php.exe 的参数，不含 php.exe 本身，如 "artisan schedule:run" */
+  command: string
+  /** 5 字段 cron；queue 恒为空串 */
+  cron: string
+  /** cron 是否启用；queue 恒为 false */
+  enabled: boolean
+  /** queue 是否随 DevDock 启动 */
+  autoStart: boolean
+  /** queue 崩溃后是否自动重启 */
+  autoRestart: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SiteTaskInput {
+  id?: string
+  siteId: string
+  kind: SiteTaskKind
+  name: string
+  command: string
+  cron?: string
+  enabled?: boolean
+  autoStart?: boolean
+  autoRestart?: boolean
+}
+
+export interface SiteTaskRuntime {
+  taskId: string
+  siteId: string
+  kind: SiteTaskKind
+  running: boolean
+  pid?: number
+  startedAt?: number
+  nextRunAt?: number
+  lastRunAt?: number
+  lastExitCode?: number
+  lastError?: string
+  restarts: number
+  logFile: string
+}
+
+export interface SiteTasksState {
+  tasks: SiteTaskConfig[]
+  runtimes: SiteTaskRuntime[]
+}
+
 export interface HostsStatus {
   path: string
   writable: boolean
@@ -580,6 +634,13 @@ export interface DevDockApi {
   sitesOpenRoot(id: string): Promise<void>
   sitesSync(id: string, enabled: boolean): Promise<SitesState>
   sitesSaveSyncConfig(id: string, config: SiteSyncConfig): Promise<SitesState>
+  tasksList(siteId?: string): Promise<SiteTasksState>
+  taskSave(input: SiteTaskInput): Promise<SiteTasksState>
+  taskRemove(id: string): Promise<SiteTasksState>
+  taskRun(id: string): Promise<SiteTasksState>
+  taskStart(id: string): Promise<SiteTasksState>
+  taskStop(id: string): Promise<SiteTasksState>
+  taskLog(id: string, lines: number): Promise<string>
   preferences(): Promise<PreferencesState>
   updatePreferences(patch: Partial<AppPreferences>): Promise<PreferencesState>
   globalCommands(): Promise<GlobalCommandsState>

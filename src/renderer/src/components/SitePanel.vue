@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { askConfirm } from './confirm'
+import SiteTasksDialog from './SiteTasksDialog.vue'
 import { REWRITE_PRESETS, presetBlock } from '../../../shared/rewrite'
 import { defaultSyncConfig, normalizeSyncConfig } from '../../../shared/sync'
 import { defaultIndexFiles } from '../../../shared/site'
 import { sanitizeNotes } from '../../../shared/notes'
-import type { SiteInput, SiteSyncConfig, SitesState, RewriteRule } from '../../../shared/types'
+import type { SiteConfig, SiteInput, SiteSyncConfig, SitesState, RewriteRule } from '../../../shared/types'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -20,6 +21,7 @@ const error = ref('')
 
 const showForm = ref(false)
 const editingId = ref('')
+const tasksSite = ref<SiteConfig | null>(null)
 const syncFormOpen = ref(false)
 const syncFormSiteId = ref('')
 const syncFormSiteName = ref('')
@@ -158,6 +160,14 @@ const expandedId = ref('')
 
 function toggleDetail(id: string): void {
   expandedId.value = expandedId.value === id ? '' : id
+}
+
+function openTasks(site: SiteConfig): void {
+  tasksSite.value = site
+}
+
+function forwardToast(text: string, type: 'ok' | 'err'): void {
+  emit('toast', text, type)
 }
 
 const filter = ref('')
@@ -663,6 +673,7 @@ onMounted(async () => {
                 <td class="actions">
                   <button class="ghost tiny" @click="open(site.id)">打开</button>
                   <button class="ghost tiny" @click="openRoot(site.id)">目录</button>
+                  <button class="ghost tiny" @click="openTasks(site)">任务</button>
                   <button class="ghost tiny" @click="startEdit(site.id)">编辑</button>
                   <button class="danger tiny" :disabled="busy" @click="remove(site.id)">删除</button>
                 </td>
@@ -789,6 +800,13 @@ onMounted(async () => {
       </div>
     </div>
   </div>
+
+  <SiteTasksDialog
+    v-if="tasksSite"
+    :site="tasksSite"
+    @close="tasksSite = null"
+    @toast="forwardToast"
+  />
 </template>
 
 <style scoped>

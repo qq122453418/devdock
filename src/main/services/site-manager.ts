@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { dialog, shell } from 'electron'
 import { configDir, wwwDir } from '../paths'
-import { getSettings, setSites } from '../store'
+import { getSettings, getSiteTasks, setSiteTasks, setSites } from '../store'
 import { manager } from './process-manager'
 import { listInstalled } from './runtime-manager'
 import { sslCertPath, sslKeyPath, writeNginxConf, NGINX_PORT } from './config-generator'
@@ -28,6 +28,7 @@ import {
 import { defaultSyncConfig, normalizeSyncConfig } from '../../shared/sync'
 import { normalizeIndexFiles, normalizeExtraConfig } from '../../shared/site'
 import { normalizeNotes } from '../../shared/notes'
+import { restartSiteQueues, stopSiteTasks } from './task-manager'
 import type { HostsStatus, SiteConfig, SiteInput, SitesState } from '../../shared/types'
 
 const HOSTS_FILE = 'C:\\Windows\\System32\\drivers\\etc\\hosts'
@@ -333,6 +334,9 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
   }
   if (manager.isRunning('php')) await manager.syncPhp()
   await restartSync(site.id)
+  if (previous && (previous.root !== site.root || previous.phpVersion !== site.phpVersion)) {
+    await restartSiteQueues(site.id)
+  }
   return sitesState()
 }
 
@@ -340,11 +344,14 @@ export async function removeSite(id: string): Promise<SitesState> {
   stopSync(id)
   const settings = getSettings()
   const previous = settings.sites
+  const previousTasks = getSiteTasks()
+  await stopSiteTasks(id)
   setSites(settings.sites.filter((site) => site.id !== id))
   try {
     await applyNginx()
   } catch (error) {
     setSites(previous)
+    setSiteTasks(previousTasks)
     throw error
   }
   return sitesState()

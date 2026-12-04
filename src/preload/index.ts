@@ -21,6 +21,8 @@ import type {
   ServiceKind,
   SiteInput,
   SiteSyncConfig,
+  SiteTaskInput,
+  SiteTasksState,
   UpdateInfo
 } from '../shared/types'
 
@@ -109,6 +111,13 @@ const api: DevDockApi = {
   sitesSync: (id: string, enabled: boolean) => ipcRenderer.invoke('sites:sync', id, enabled),
   sitesSaveSyncConfig: (id: string, config: SiteSyncConfig) =>
     ipcRenderer.invoke('sites:save-sync-config', id, config),
+  tasksList: (siteId?: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:list', siteId),
+  taskSave: (input: SiteTaskInput): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:save', input),
+  taskRemove: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:remove', id),
+  taskRun: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:run', id),
+  taskStart: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:start', id),
+  taskStop: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:stop', id),
+  taskLog: (id: string, lines: number): Promise<string> => ipcRenderer.invoke('tasks:log', id, lines),
   preferences: () => ipcRenderer.invoke('app:preferences'),
   updatePreferences: (patch: Partial<AppPreferences>) => ipcRenderer.invoke('app:update-preferences', patch),
   globalCommands: () => ipcRenderer.invoke('env:commands'),

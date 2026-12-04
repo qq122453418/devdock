@@ -5,6 +5,7 @@ import { locationBlock } from '../shared/rewrite'
 import { normalizeNotes } from '../shared/notes'
 import { normalizeSyncConfig } from '../shared/sync'
 import { normalizeIndexFiles, normalizeExtraConfig } from '../shared/site'
+import { normalizeSiteTask } from '../shared/site-task'
 import type {
   AppConfig,
   AppPreferences,
@@ -14,7 +15,8 @@ import type {
   PhpConfig,
   RedisConfig,
   ServiceKind,
-  SiteConfig
+  SiteConfig,
+  SiteTaskConfig
 } from '../shared/types'
 
 export interface WindowBounds {
@@ -28,6 +30,8 @@ export interface Settings {
   /** 旧版单实例 root 密码，仅用于迁移 */
   mysqlPassword?: string
   sites: SiteConfig[]
+  /** 站点级定时任务 / 队列进程 */
+  siteTasks: SiteTaskConfig[]
   /** PHP 版本 → fastcgi 端口；由分配器维护 */
   phpPorts: Record<string, number>
   /** PHP 版本 → 生成参数；未单独配置的版本沿用 config.service.php */
@@ -106,6 +110,7 @@ const DEFAULTS: Settings = {
   ports: { nginx: 80, php: 9000, mysql: 3306, redis: 6379, mongodb: 27017 },
   active: { nginx: '', php: '', mysql: '', redis: '', mongodb: '' },
   sites: [],
+  siteTasks: [],
   phpPorts: {},
   phpConfigs: {},
   mysqlPorts: {},
@@ -146,6 +151,7 @@ function defaults(): Settings {
     ports: { ...DEFAULTS.ports },
     active: { ...DEFAULTS.active },
     sites: [],
+    siteTasks: [],
     phpPorts: {},
     phpConfigs: {},
     mysqlPorts: {},
@@ -263,6 +269,19 @@ function normalizeSites(raw: unknown): SiteConfig[] {
       syncConfig: normalizeSyncConfig(value.syncConfig)
     }
   })
+}
+
+/** 站点任务归一化：丢弃站点不存在、字段非法与重复 id 的条目 */
+function normalizeSiteTasks(raw: unknown, siteIds: Set<string>): SiteTaskConfig[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const tasks: SiteTaskConfig[] = []
+  for (const item of raw) {
+    const task = normalizeSiteTask(item, siteIds, seen)
+    if (task) tasks.push(task)
+    if (tasks.length >= 200) break
+  }
+  return tasks
 }
 
 function pickNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -453,10 +472,12 @@ export function getSettings(): Settings {
       if (!mysqlPasswords[activeMysql] && typeof raw.mysqlPassword === 'string' && raw.mysqlPassword) {
         mysqlPasswords[activeMysql] = raw.mysqlPassword
       }
+      const sites = normalizeSites(raw.sites)
       cache = {
         ports: { ...DEFAULTS.ports, ...raw.ports },
         active: { ...DEFAULTS.active, ...raw.active },
-        sites: normalizeSites(raw.sites),
+        sites,
+        siteTasks: normalizeSiteTasks(raw.siteTasks, new Set(sites.map((site) => site.id))),
         phpPorts: normalizePhpPorts(raw.phpPorts),
         phpConfigs: normalizePhpConfigs(raw.phpConfigs),
         mysqlPorts: normalizePhpPorts(raw.mysqlPorts),
@@ -526,6 +547,19 @@ export function getMysqlPassword(version: string): string {
 
 export function setSites(sites: SiteConfig[]): void {
   getSettings().sites = normalizeSites(sites)
+  persist()
+}
+
+export function getSiteTasks(): SiteTaskConfig[] {
+  return getSettings().siteTasks
+}
+
+/** 保存站点任务；内容不变时不写盘 */
+export function setSiteTasks(tasks: SiteTaskConfig[]): void {
+  const settings = getSettings()
+  const next = normalizeSiteTasks(tasks, new Set(settings.sites.map((site) => site.id)))
+  if (JSON.stringify(settings.siteTasks) === JSON.stringify(next)) return
+  settings.siteTasks = next
   persist()
 }
 

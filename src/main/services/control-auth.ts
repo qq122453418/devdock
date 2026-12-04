@@ -17,6 +17,7 @@ const READ_SCOPES: CommandScope[] = [
   'service:read',
   'version:read',
   'site:read',
+  'task:read',
   'db:read',
   'log:read',
   'config:read',
@@ -38,6 +39,7 @@ const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
     'service:write',
     'version:write',
     'site:write',
+    'task:write',
     'db:write',
     'config:write',
     'env:write'

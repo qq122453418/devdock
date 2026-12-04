@@ -57,7 +57,8 @@ import type {
   OpenTarget,
   PreferencesState,
   ServiceKind,
-  SiteInput
+  SiteInput,
+  SiteTaskInput
 } from '../shared/types'
 
 const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
@@ -122,8 +123,23 @@ function isSiteInput(value: unknown): value is SiteInput {
   )
 }
 
-function isPreferencePatch(value: unknown): value is Partial<AppPreferences> {
+function isSiteTaskInput(value: unknown): value is SiteTaskInput {
   if (!value || typeof value !== 'object') return false
+  const input = value as Record<string, unknown>
+  return (
+    (input.id === undefined || typeof input.id === 'string') &&
+    typeof input.siteId === 'string' &&
+    (input.kind === 'cron' || input.kind === 'queue') &&
+    typeof input.name === 'string' &&
+    typeof input.command === 'string' &&
+    (input.cron === undefined || typeof input.cron === 'string') &&
+    (input.enabled === undefined || typeof input.enabled === 'boolean') &&
+    (input.autoStart === undefined || typeof input.autoStart === 'boolean') &&
+    (input.autoRestart === undefined || typeof input.autoRestart === 'boolean')
+  )
+}
+
+function isPreferencePatch(value: unknown): value is Partial<AppPreferences> {  if (!value || typeof value !== 'object') return false
   const patch = value as Record<string, unknown>
   if (patch.closeToTray !== undefined && typeof patch.closeToTray !== 'boolean') return false
   if (patch.autoStart !== undefined && typeof patch.autoStart !== 'boolean') return false
@@ -663,6 +679,42 @@ export function registerIpc(): void {
   ipcMain.handle('sites:save-sync-config', async (_event, id: unknown, config: unknown) => {
     if (typeof id !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
     return invoke('site.saveSyncConfig', { id, config })
+  })
+
+  ipcMain.handle('tasks:list', async (_event, siteId?: unknown) => {
+    if (siteId !== undefined && typeof siteId !== 'string') throw new Error('参数错误')
+    return invoke('task.list', siteId ? { siteId } : {})
+  })
+
+  ipcMain.handle('tasks:save', async (_event, input: unknown) => {
+    if (!isSiteTaskInput(input)) throw new Error('参数错误')
+    return invoke('task.save', { task: input })
+  })
+
+  ipcMain.handle('tasks:remove', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('task.remove', { id })
+  })
+
+  ipcMain.handle('tasks:run', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('task.run', { id })
+  })
+
+  ipcMain.handle('tasks:start', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('task.start', { id })
+  })
+
+  ipcMain.handle('tasks:stop', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('task.stop', { id })
+  })
+
+  ipcMain.handle('tasks:log', async (_event, id: unknown, lines: unknown) => {
+    if (typeof id !== 'string' || typeof lines !== 'number') throw new Error('参数错误')
+    const result = await invoke<{ text: string }>('task.log', { id, lines })
+    return result.text
   })
 
   ipcMain.handle('app:preferences', () => preferencesState())
