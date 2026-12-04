@@ -10,7 +10,7 @@ import {
   validateTaskInput
 } from '../services/task-manager'
 import type { SiteConfig, SiteTaskConfig, SiteTaskInput } from '../../shared/types'
-import { invalidArgument, notFound, type CommandDefinition } from './types'
+import { invalidArgument, notFound, type CommandDefinition, type SchemaProperty } from './types'
 
 interface TaskRef {
   id?: string
@@ -53,10 +53,49 @@ const REF_PROPERTIES = {
   site: { type: 'string' as const, description: '站点 id / 名称 / 域名，按名称查找任务时可缩小范围' }
 }
 
+const TASK_INPUT_PROPERTIES: Record<string, SchemaProperty> = {
+  id: { type: 'string', description: '更新已有任务时传入任务 id；新建时省略' },
+  siteId: { type: 'string', description: '站点 id；与 site 二选一' },
+  site: { type: 'string', description: '站点 id / 名称 / 域名；未提供 siteId 时用它在内部解析' },
+  kind: { type: 'string', enum: ['cron', 'queue'], description: 'cron = 定时任务；queue = 常驻队列进程' },
+  name: { type: 'string', description: '任务名称，同站点唯一，最多 40 个字符' },
+  command: {
+    type: 'string',
+    description:
+      '传给站点 PHP 版本 php.exe 的参数，不含 php.exe 本身。例如 artisan schedule:run、artisan queue:work --tries=3；不经过 shell，不支持管道'
+  },
+  cron: {
+    type: 'string',
+    description:
+      '5 字段 cron（分 时 日 月 周），例如 */5 * * * *、0 9 * * 1、0 2 1 * *；cron 任务必填，queue 任务省略'
+  },
+  enabled: { type: 'boolean', description: 'cron 任务是否启用，默认 true' },
+  autoStart: { type: 'boolean', description: 'queue 是否随 DevDock 启动，默认 true' },
+  autoRestart: { type: 'boolean', description: 'queue 崩溃后是否自动重启，默认 true' }
+}
+
+/** 命令层允许用站点名称代替 siteId；更新时允许只传要改的字段 */
+function prepareSaveInput(raw: SiteTaskInput & { site?: string }): SiteTaskInput {
+  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  let input: SiteTaskInput & { site?: string } = { ...raw }
+  if (id) {
+    const existing = getSiteTasks().find((task) => task.id === id)
+    if (!existing) throw notFound(`任务不存在：${id}`)
+    input = { ...existing, ...input }
+  }
+  if (input.site) input.siteId = findSiteRef(input.site.trim()).id
+  return input
+}
+
+function taskWithRuntime(task: SiteTaskConfig): Record<string, unknown> {
+  const runtime = taskState(task.siteId).runtimes.find((item) => item.taskId === task.id)
+  return { task, runtime }
+}
+
 export const taskCommands: CommandDefinition<any, any>[] = [
   {
     name: 'task.list',
-    summary: '列出站点任务与运行状态',
+    summary: '列出站点任务与运行状态；返回 tasks 与 runtimes（running / pid / nextRunAt / lastExitCode）',
     scopes: ['task:read'],
     risk: 'read',
     inputSchema: {
@@ -71,6 +110,14 @@ export const taskCommands: CommandDefinition<any, any>[] = [
       if (input.site) siteId = findSiteRef(input.site.trim()).id
       return taskState(siteId || undefined)
     }
+  },
+  {
+    name: 'task.get',
+    summary: '按 id / 名称查看单个站点任务的配置与运行状态；修改前先读',
+    scopes: ['task:read'],
+    risk: 'read',
+    inputSchema: { type: 'object', properties: REF_PROPERTIES },
+    handler: (input: TaskRef) => taskWithRuntime(findTask(input))
   },
   {
     name: 'task.log',
@@ -92,25 +139,34 @@ export const taskCommands: CommandDefinition<any, any>[] = [
   },
   {
     name: 'task.save',
-    summary: '新增或更新站点任务（带 id 为更新）',
+    summary:
+      '新增或更新站点任务：cron 定时任务或 queue 常驻队列；command 只填传给 PHP 的参数（不带 php.exe）',
     scopes: ['task:write'],
     risk: 'write',
     inputSchema: {
       type: 'object',
-      properties: { task: { type: 'object', description: 'SiteTaskInput 结构' } },
+      properties: {
+        task: {
+          type: 'object',
+          description:
+            '任务配置。新建 cron 示例：{"site":"blog","kind":"cron","name":"每分钟调度","command":"artisan schedule:run","cron":"* * * * *"}；queue 示例：{"site":"blog","kind":"queue","name":"队列","command":"artisan queue:work --tries=3","autoStart":true}。更新时传 id 并可只传要改的字段。',
+          properties: TASK_INPUT_PROPERTIES
+        }
+      },
       required: ['task']
     },
-    handler: async (input: { task: SiteTaskInput }, ctx) => {
+    handler: async (input: { task: SiteTaskInput & { site?: string } }, ctx) => {
       if (!input.task || typeof input.task !== 'object') throw invalidArgument('task 必须是对象')
+      const prepared = prepareSaveInput(input.task)
       if (ctx.dryRun) {
-        const normalized = validateTaskInput(input.task)
+        const normalized = validateTaskInput(prepared)
         return {
           dryRun: true,
-          action: input.task.id ? 'task.update' : 'task.create',
+          action: prepared.id ? 'task.update' : 'task.create',
           ...normalized
         }
       }
-      return saveTask(input.task)
+      return saveTask(prepared)
     }
   },
   {

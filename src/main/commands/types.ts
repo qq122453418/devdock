@@ -28,6 +28,10 @@ export interface SchemaProperty {
   items?: SchemaProperty
   minimum?: number
   maximum?: number
+  /** type=object 时的子字段，用于把嵌套输入描述给 CLI / MCP 客户端 */
+  properties?: Record<string, SchemaProperty>
+  required?: string[]
+  additionalProperties?: boolean
 }
 
 export interface JsonSchema {

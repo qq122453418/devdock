@@ -72,6 +72,22 @@ function validateValue(name: string, schema: JsonSchema['properties'][string], v
       if (problem) return problem
     }
   }
+  if (schema.type === 'object' && schema.properties) {
+    const record = value as Record<string, unknown>
+    for (const key of schema.required ?? []) {
+      if (record[key] === undefined || record[key] === null) return `缺少参数 ${name}.${key}`
+    }
+    for (const [key, item] of Object.entries(record)) {
+      if (item === undefined) continue
+      const property = schema.properties[key]
+      if (!property) {
+        if (schema.additionalProperties === false) return `未知参数 ${name}.${key}`
+        continue
+      }
+      const problem = validateValue(`${name}.${key}`, property, item)
+      if (problem) return problem
+    }
+  }
   return null
 }
 

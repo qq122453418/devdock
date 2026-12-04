@@ -646,6 +646,8 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           const task = await taskInput(args, info, current)
           return { command: 'task.save', params: { task } }
         }
+        case 'get':
+          return { command: 'task.get', params: taskRefParams(args) }
         case 'remove':
         case 'run':
         case 'start':
@@ -657,7 +659,7 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
             params: { ...taskRefParams(args), lines: numberFlag(args, 'lines') }
           }
         default:
-          throw new Error('用法：devdock task <list|add|update|remove|run|start|stop|log>')
+          throw new Error('用法：devdock task <list|get|add|update|remove|run|start|stop|log>')
       }
     case 'db':
       switch (sub) {
@@ -941,6 +943,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   site hosts apply|restore|preview
   site sync <站点> on|off
   task list [站点] | task add --site <站点> --kind cron|queue --name <名称> --command <PHP 参数>
+  task get <任务>
   task update <任务> [--command ...] [--cron ...] [--enable|--disable]
   task remove <任务> --confirm <任务名>
   task run|start|stop <任务>

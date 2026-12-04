@@ -140,6 +140,14 @@ export async function handleMcp(
           mimeType: 'application/json'
         })
       }
+      if (hasScopes(identity.scopes, ['task:read'])) {
+        resources.push({
+          uri: 'devdock://tasks',
+          name: '站点任务',
+          description: '站点定时任务 / 队列进程的配置与运行状态',
+          mimeType: 'application/json'
+        })
+      }
       if (hasScopes(identity.scopes, ['log:read'])) {
         for (const kind of LOG_KINDS) {
           resources.push({
@@ -160,6 +168,21 @@ export async function handleMcp(
           return errorResult(id, -32001, '当前 token 没有 system:read 权限')
         }
         const result = await dispatch('system.status', {}, opts)
+        return textResult(id, {
+          contents: [
+            {
+              uri,
+              mimeType: 'application/json',
+              text: JSON.stringify(result.ok ? result.data : result, null, 2)
+            }
+          ]
+        })
+      }
+      if (uri === 'devdock://tasks') {
+        if (!hasScopes(identity.scopes, ['task:read'])) {
+          return errorResult(id, -32001, '当前 token 没有 task:read 权限')
+        }
+        const result = await dispatch('task.list', {}, opts)
         return textResult(id, {
           contents: [
             {
