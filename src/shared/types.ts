@@ -803,13 +803,26 @@ export interface MockStartInput {
   environment?: string
 }
 
-export interface MockConflict {
+export interface MockCollectionInfo {
+  id: string
+  name: string
+  /** 集合前缀地址，如 http://127.0.0.1:3211/col_abc */
+  baseUrl: string
+  requestCount: number
+}
+
+export interface MockDuplicateRequest {
+  id: string
+  name: string
+  collection: string
+  /** 请求级地址，直接命中该请求 */
+  url: string
+}
+
+export interface MockDuplicate {
   method: string
   path: string
-  /** 先注册、实际生效的请求 */
-  first: string
-  /** 后被忽略的请求 */
-  skipped: string
+  requests: MockDuplicateRequest[]
 }
 
 export interface MockHit {
@@ -828,8 +841,12 @@ export interface MockStatus {
   port: number
   url: string
   environment: { id: string; name: string } | null
+  /** 唯一 method + path 数量 */
   routeCount: number
-  conflicts: MockConflict[]
+  /** 参与 Mock 的请求总数 */
+  requestCount: number
+  collections: MockCollectionInfo[]
+  duplicates: MockDuplicate[]
   startedAt?: number
   /** 最近 50 条命中，完整日志用 mock.logs */
   hits: MockHit[]

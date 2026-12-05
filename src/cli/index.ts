@@ -1139,8 +1139,14 @@ function formatResult(request: Request, data: unknown): string {
       port: number
       url: string
       routeCount: number
+      requestCount: number
       environment: { name: string } | null
-      conflicts: Array<{ method: string; path: string; first: string; skipped: string }>
+      collections: Array<{ id: string; name: string; baseUrl: string; requestCount: number }>
+      duplicates: Array<{
+        method: string
+        path: string
+        requests: Array<{ id: string; name: string; collection: string; url: string }>
+      }>
       hits: Array<{
         at: number
         method: string
@@ -1152,12 +1158,18 @@ function formatResult(request: Request, data: unknown): string {
     }
     const lines = [
       status.running ? `Mock 运行中  ${status.url}` : `Mock 未运行（端口 ${status.port}）`,
-      `路由 ${status.routeCount} 条${status.environment ? ` · 环境 ${status.environment.name}` : ''}`
+      `路由 ${status.routeCount} 条 / 请求 ${status.requestCount} 个${
+        status.environment ? ` · 环境 ${status.environment.name}` : ''
+      }`
     ]
-    for (const item of status.conflicts) {
-      lines.push(
-        `路由重复：${item.method} ${item.path} 先注册「${item.first}」，忽略「${item.skipped}」`
-      )
+    for (const item of status.collections) {
+      lines.push(`集合「${item.name}」 ${item.baseUrl}（${item.requestCount} 个请求）`)
+    }
+    for (const item of status.duplicates) {
+      lines.push(`同名接口：${item.method} ${item.path}`)
+      for (const request of item.requests) {
+        lines.push(`  ${request.collection} / ${request.name}  ${request.url}`)
+      }
     }
     if (status.running && status.hits.length) {
       lines.push('最近命中：')

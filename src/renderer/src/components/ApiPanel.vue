@@ -1972,22 +1972,33 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="mockError" class="hint">{{ mockError }}</p>
           <p v-if="mockState?.running" class="hint">
-            调用方把 baseURL 指向 <code>{{ mockState.url }}</code>；环境
+            调用方把 baseURL 指向 <code>{{ mockState.url }}</code> 或下面对应集合的地址；环境
             {{ mockState.environment ? mockState.environment.name : '未指定' }}。集合修改后下一次请求立即生效。
           </p>
           <p v-else class="hint">
             启动后按集合里请求的 method + path 匹配，返回第一个示例响应；端口被占用会直接报错。
           </p>
           <p class="hint">
-            可路由 {{ mockState?.routeCount ?? 0 }} 条；查询参数 <code>__example</code>、<code>__status</code>、<code>__delay</code> 可临时覆盖示例。
+            路由 {{ mockState?.routeCount ?? 0 }} 条 / 请求 {{ mockState?.requestCount ?? 0 }} 个；查询参数
+            <code>__request</code>、<code>__example</code>、<code>__status</code>、<code>__delay</code> 可临时覆盖。
           </p>
-          <div v-if="mockState?.conflicts.length" class="mock-conflicts">
-            <p class="hint">以下路由重复，先注册的生效：</p>
-            <ul>
-              <li v-for="(item, index) in mockState?.conflicts ?? []" :key="index">
-                {{ item.method }} {{ item.path }}：{{ item.first }}（忽略 {{ item.skipped }}）
-              </li>
-            </ul>
+          <div v-if="mockState?.collections.length" class="mock-collections">
+            <p class="hint">集合地址（同名接口用对应前缀区分）：</p>
+            <div v-for="item in mockState?.collections ?? []" :key="item.id" class="mock-collection-row">
+              <span class="mock-collection-name">{{ item.name }}</span>
+              <code>{{ item.baseUrl }}</code>
+              <span class="mock-collection-count">{{ item.requestCount }} 个请求</span>
+            </div>
+          </div>
+          <div v-if="mockState?.duplicates.length" class="mock-conflicts">
+            <p class="hint">同名接口：默认使用第一个，可用请求级地址或 <code>__request</code> 指定。</p>
+            <div v-for="(item, index) in mockState?.duplicates ?? []" :key="index" class="mock-duplicate">
+              <div class="mock-duplicate-head">{{ item.method }} {{ item.path }}</div>
+              <div v-for="request in item.requests" :key="request.id" class="mock-duplicate-row">
+                <span>{{ request.collection }} / {{ request.name }}</span>
+                <code>{{ request.url }}</code>
+              </div>
+            </div>
           </div>
           <div class="mock-log-head">
             <span>最近命中</span>
@@ -2978,9 +2989,52 @@ onBeforeUnmount(() => {
   background: var(--panel-2);
 }
 
-.mock-conflicts ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
+.mock-collections {
+  display: grid;
+  gap: 4px;
+}
+
+.mock-collection-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mock-collection-name {
+  min-width: 90px;
+  color: var(--text);
+}
+
+.mock-collection-row code,
+.mock-duplicate-row code {
+  overflow-wrap: anywhere;
+}
+
+.mock-collection-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-duplicate {
+  display: grid;
+  gap: 2px;
+}
+
+.mock-duplicate + .mock-duplicate {
+  margin-top: 6px;
+}
+
+.mock-duplicate-head {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.mock-duplicate-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--muted);
   font-size: 12px;
 }

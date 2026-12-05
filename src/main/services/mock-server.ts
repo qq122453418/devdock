@@ -6,7 +6,6 @@ import type {
   ApiExample,
   ApiKeyValue,
   ApiRequest,
-  MockConflict,
   MockHit,
   MockStartInput,
   MockStatus
@@ -16,8 +15,9 @@ const DEFAULT_PORT = 3211
 const MAX_HITS = 200
 const MAX_DELAY = 10000
 const VARIABLE_PATTERN = /\{\{\s*([\w.-]+)\s*\}\}/g
+const KEY_SEPARATOR = '\u0001'
 
-interface MockRoute {
+interface MockCandidate {
   method: string
   path: string
   regex: RegExp
@@ -25,13 +25,29 @@ interface MockRoute {
   collection: ApiCollection
 }
 
+interface MockIndex {
+  all: MockCandidate[]
+  byCollection: Map<string, MockCandidate[]>
+  byRequest: Map<string, MockCandidate>
+  collectionIds: Set<string>
+  collections: Array<{ id: string; name: string; requestCount: number }>
+  duplicates: Array<{
+    method: string
+    path: string
+    requests: Array<{ id: string; name: string; collectionId: string; collection: string }>
+  }>
+  routeCount: number
+}
+
 let server: Server | null = null
 let port = DEFAULT_PORT
 let environment: { id: string; name: string } | null = null
 let startedAt = 0
 let hits: MockHit[] = []
-let routes: MockRoute[] = []
-let conflicts: MockConflict[] = []
+
+function keyOf(...parts: string[]): string {
+  return parts.join(KEY_SEPARATOR)
+}
 
 function normalizePort(value: unknown): number {
   if (value === undefined || value === null || value === '') return DEFAULT_PORT
@@ -60,6 +76,14 @@ function normalizePath(value: string): string {
   path = path.replace(/\/{2,}/g, '/')
   if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1)
   return path
+}
+
+function decodePath(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }
 
 /** 取请求 URL 的 path：忽略协议、host、query 与 hash */
@@ -108,40 +132,123 @@ function compilePath(path: string): RegExp {
   return new RegExp(`^${body}/?$`)
 }
 
-function buildRoutes(sources: ApiMockSources): { routes: MockRoute[]; conflicts: MockConflict[] } {
-  const list: MockRoute[] = []
-  const conflictList: MockConflict[] = []
-  const seen = new Map<string, MockRoute>()
+function buildIndex(sources: ApiMockSources): MockIndex {
+  const all: MockCandidate[] = []
+  const byCollection = new Map<string, MockCandidate[]>()
+  const byRequest = new Map<string, MockCandidate>()
+  const collectionIds = new Set<string>()
+  const collections: MockIndex['collections'] = []
 
-  const visit = (collection: ApiCollection, nodes: typeof collection.children): void => {
-    for (const node of nodes) {
-      if (node.type === 'folder') {
-        visit(collection, node.folder.children)
-        continue
-      }
-      const request = node.request
-      const path = pathOf(request.url)
-      if (!path) continue
-      const method = request.method.toUpperCase()
-      const key = `${method} ${canonicalPath(path)}`
-      const existing = seen.get(key)
-      if (existing) {
-        conflictList.push({
-          method,
+  for (const collection of sources.collections) {
+    collectionIds.add(collection.id)
+    let requestCount = 0
+    const visit = (nodes: typeof collection.children): void => {
+      for (const node of nodes) {
+        if (node.type === 'folder') {
+          visit(node.folder.children)
+          continue
+        }
+        const request = node.request
+        const path = pathOf(request.url)
+        if (!path) continue
+        requestCount++
+        const candidate: MockCandidate = {
+          method: request.method.toUpperCase(),
           path,
-          first: existing.request.name,
-          skipped: request.name
-        })
-        continue
+          regex: compilePath(path),
+          request,
+          collection
+        }
+        all.push(candidate)
+        const list = byCollection.get(collection.id) ?? []
+        list.push(candidate)
+        byCollection.set(collection.id, list)
+        byRequest.set(keyOf(collection.id, request.id), candidate)
       }
-      const route: MockRoute = { method, path, regex: compilePath(path), request, collection }
-      seen.set(key, route)
-      list.push(route)
     }
+    visit(collection.children)
+    collections.push({ id: collection.id, name: collection.name, requestCount })
   }
 
-  for (const collection of sources.collections) visit(collection, collection.children)
-  return { routes: list, conflicts: conflictList }
+  const groups = new Map<string, MockCandidate[]>()
+  for (const candidate of all) {
+    const key = keyOf(candidate.method, canonicalPath(candidate.path))
+    const list = groups.get(key) ?? []
+    list.push(candidate)
+    groups.set(key, list)
+  }
+  const duplicates = [...groups.values()]
+    .filter((list) => list.length > 1)
+    .map((list) => ({
+      method: list[0].method,
+      path: list[0].path,
+      requests: list.map((item) => ({
+        id: item.request.id,
+        name: item.request.name,
+        collectionId: item.collection.id,
+        collection: item.collection.name
+      }))
+    }))
+
+  return {
+    all,
+    byCollection,
+    byRequest,
+    collectionIds,
+    collections,
+    duplicates,
+    routeCount: groups.size
+  }
+}
+
+function restPath(segments: string[], skip: number): string {
+  return normalizePath(`/${segments.slice(skip).join('/')}`)
+}
+
+function pickCandidate(
+  list: MockCandidate[],
+  requestRef: string | null
+): MockCandidate | undefined {
+  if (!list.length) return undefined
+  const raw = (requestRef ?? '').trim()
+  if (!raw) return list[0]
+  return (
+    list.find((item) => item.request.id === raw) ??
+    list.find((item) => item.request.name === raw) ??
+    list[0]
+  )
+}
+
+/**
+ * 路由优先级：/<集合ID>/<请求ID>/原路径 > /<集合ID>/原路径 > 原路径。
+ * 第一段是集合 ID 时只在该集合内匹配，避免前缀与原路径互相误命中。
+ */
+function resolveCandidate(
+  index: MockIndex,
+  method: string,
+  path: string,
+  requestRef: string | null
+): MockCandidate | undefined {
+  const segments = path.split('/').filter(Boolean)
+  const first = segments[0]
+
+  if (first && index.collectionIds.has(first)) {
+    if (segments.length >= 2) {
+      const direct = index.byRequest.get(keyOf(first, segments[1]))
+      if (direct) {
+        const rest = restPath(segments, 2)
+        return direct.method === method && direct.regex.test(rest) ? direct : undefined
+      }
+    }
+    const rest = restPath(segments, 1)
+    const list = (index.byCollection.get(first) ?? []).filter(
+      (item) => item.method === method && item.regex.test(rest)
+    )
+    return pickCandidate(list, requestRef)
+  }
+
+  const list = index.all.filter((item) => item.method === method && item.regex.test(path))
+  return pickCandidate(list, requestRef)
 }
 
 function resolveEnvironment(
@@ -211,7 +318,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   const started = Date.now()
   const method = (req.method ?? 'GET').toUpperCase()
   const search = new URL(req.url ?? '/', 'http://mock.local')
-  const path = normalizePath(search.pathname)
+  const path = normalizePath(decodePath(search.pathname))
   const cors: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS',
@@ -226,28 +333,33 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   const sources = loadMockSources()
-  const built = buildRoutes(sources)
-  const route = built.routes.find((item) => item.method === method && item.regex.test(path))
+  const index = buildIndex(sources)
+  const candidate = resolveCandidate(index, method, path, search.searchParams.get('__request'))
   const activeEnvironment = environment
     ? resolveEnvironment(sources.environments, environment.id)
     : undefined
 
-  if (!route) {
+  if (!candidate) {
     res.writeHead(404, { ...cors, 'Content-Type': 'application/json; charset=utf-8' })
     res.end(
-      JSON.stringify({ error: 'NOT_FOUND', message: '没有匹配的 Mock 路由', method, path })
+      JSON.stringify({
+        error: 'NOT_FOUND',
+        message: '没有匹配的 Mock 路由；同名接口可用 /<集合ID>/ 或 /<集合ID>/<请求ID>/ 前缀指定',
+        method,
+        path
+      })
     )
     record({ method, path, status: 404, durationMs: Date.now() - started, note: '未命中路由' })
     return
   }
 
-  const example = pickExample(route.request, search.searchParams.get('__example'))
+  const example = pickExample(candidate.request, search.searchParams.get('__example'))
   if (!example) {
     res.writeHead(404, { ...cors, 'Content-Type': 'application/json; charset=utf-8' })
     res.end(
       JSON.stringify({
         error: 'NOT_FOUND',
-        message: `请求「${route.request.name}」还没有示例响应`
+        message: `请求「${candidate.request.name}」还没有示例响应`
       })
     )
     record({
@@ -255,8 +367,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       path,
       status: 404,
       durationMs: Date.now() - started,
-      request: route.request.name,
-      collection: route.collection.name,
+      request: candidate.request.name,
+      collection: candidate.collection.name,
       note: '无示例'
     })
     return
@@ -266,7 +378,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (delay > 0) await sleep(delay)
 
   const status = overrideStatus(search.searchParams.get('__status'), example.status)
-  const variables = buildVariables(sources.globals, route.collection, activeEnvironment)
+  const variables = buildVariables(sources.globals, candidate.collection, activeEnvironment)
   const headers: Record<string, string> = { ...cors }
   for (const item of example.headers) {
     const name = resolveText(item.name, variables).trim()
@@ -277,8 +389,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!hasHeader(headers, 'content-type')) {
     headers['Content-Type'] = 'application/json; charset=utf-8'
   }
-  headers['X-Mock-Request'] = encodeURIComponent(route.request.name)
-  headers['X-Mock-Collection'] = encodeURIComponent(route.collection.name)
+  headers['X-Mock-Request'] = encodeURIComponent(candidate.request.name)
+  headers['X-Mock-Collection'] = encodeURIComponent(candidate.collection.name)
 
   res.writeHead(status, headers)
   res.end(resolveText(example.body, variables))
@@ -287,8 +399,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     path,
     status,
     durationMs: Date.now() - started,
-    request: route.request.name,
-    collection: route.collection.name
+    request: candidate.request.name,
+    collection: candidate.collection.name
   })
 }
 
@@ -297,8 +409,6 @@ function closeServer(): void {
   server = null
   environment = null
   startedAt = 0
-  routes = []
-  conflicts = []
   if (active) {
     ;(active as Server & { closeAllConnections?: () => void }).closeAllConnections?.()
     active.close()
@@ -310,7 +420,6 @@ export async function startMock(input: MockStartInput = {}): Promise<MockStatus>
   const nextPort = normalizePort(input.port)
   const sources = loadMockSources()
   const activeEnvironment = resolveEnvironment(sources.environments, input.environment)
-  const built = buildRoutes(sources)
   const httpServer = createServer((req, res) => {
     void handle(req, res).catch((error: unknown) => {
       if (!res.headersSent) {
@@ -341,8 +450,6 @@ export async function startMock(input: MockStartInput = {}): Promise<MockStatus>
     ? { id: activeEnvironment.id, name: activeEnvironment.name }
     : null
   startedAt = Date.now()
-  routes = built.routes
-  conflicts = built.conflicts
   hits = []
   return mockStatus()
 }
@@ -358,20 +465,29 @@ export function stopMockServer(): void {
 }
 
 export function mockStatus(): MockStatus {
-  let routeCount = routes.length
-  let conflictList = conflicts
-  if (!server) {
-    const built = buildRoutes(loadMockSources())
-    routeCount = built.routes.length
-    conflictList = built.conflicts
-  }
+  const index = buildIndex(loadMockSources())
+  const base = `http://127.0.0.1:${port}`
   return {
     running: Boolean(server),
     port,
-    url: `http://127.0.0.1:${port}`,
+    url: base,
     environment: environment ? { id: environment.id, name: environment.name } : null,
-    routeCount,
-    conflicts: conflictList,
+    routeCount: index.routeCount,
+    requestCount: index.all.length,
+    collections: index.collections.map((item) => ({
+      ...item,
+      baseUrl: `${base}/${item.id}`
+    })),
+    duplicates: index.duplicates.map((item) => ({
+      method: item.method,
+      path: item.path,
+      requests: item.requests.map((request) => ({
+        id: request.id,
+        name: request.name,
+        collection: request.collection,
+        url: `${base}/${request.collectionId}/${request.id}${item.path}`
+      }))
+    })),
     startedAt: server ? startedAt : undefined,
     hits: hits.slice(0, 50)
   }
