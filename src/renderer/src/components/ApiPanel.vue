@@ -7,6 +7,7 @@ import type {
   ApiBody,
   ApiCollection,
   ApiEnvironment,
+  ApiExample,
   ApiFolder,
   ApiKeyValue,
   ApiMethod,
@@ -561,7 +562,75 @@ async function saveExample(): Promise<void> {
   emit('toast', saved ? '已保存为示例' : '示例已加入当前请求，选择集合后可保存', saved ? 'ok' : 'err')
 }
 
+const exampleEditing = ref('')
+const exampleDraft = ref<ApiExample | null>(null)
+const exampleHeadersText = ref('')
+
+function parseHeaderText(text: string): Array<{ name: string; value: string }> {
+  const result: Array<{ name: string; value: string }> = []
+  for (const line of text.split(/\r?\n/)) {
+    const index = line.indexOf(':')
+    if (index <= 0) continue
+    const name = line.slice(0, index).trim()
+    if (!name) continue
+    result.push({ name, value: line.slice(index + 1).trim() })
+  }
+  return result
+}
+
+function addExample(): void {
+  if (exampleEditing.value) return
+  exampleEditing.value = '__new__'
+  exampleDraft.value = {
+    id: uid('eg'),
+    name: `示例 ${draft.value.examples.length + 1}`,
+    status: 200,
+    headers: [],
+    body: '{\n  \n}',
+    at: Date.now()
+  }
+  exampleHeadersText.value = ''
+}
+
+function editExample(example: ApiExample): void {
+  if (exampleEditing.value) return
+  exampleEditing.value = example.id
+  exampleDraft.value = {
+    ...example,
+    headers: example.headers.map((item) => ({ ...item }))
+  }
+  exampleHeadersText.value = example.headers
+    .map((item) => `${item.name}: ${item.value}`)
+    .join('\n')
+}
+
+function cancelExampleEdit(): void {
+  exampleEditing.value = ''
+  exampleDraft.value = null
+  exampleHeadersText.value = ''
+}
+
+async function saveExampleDraft(): Promise<void> {
+  if (!exampleDraft.value) return
+  const next: ApiExample = {
+    ...exampleDraft.value,
+    status: Number(exampleDraft.value.status) || 200,
+    headers: parseHeaderText(exampleHeadersText.value),
+    at: Date.now()
+  }
+  if (exampleEditing.value === '__new__') {
+    draft.value.examples.unshift(next)
+  } else {
+    const index = draft.value.examples.findIndex((item) => item.id === next.id)
+    if (index >= 0) draft.value.examples[index] = next
+  }
+  cancelExampleEdit()
+  const saved = await saveDraft(true)
+  emit('toast', saved ? '示例已保存' : '示例已加入当前请求，选择集合后可保存', saved ? 'ok' : 'err')
+}
+
 function removeExample(index: number): void {
+  if (exampleEditing.value) return
   draft.value.examples.splice(index, 1)
   void saveDraft(true)
 }
@@ -1767,7 +1836,59 @@ onBeforeUnmount(() => {
               </nav>
 
               <div class="response-body">
-                <template v-if="runResult">
+                <template v-if="responseTab === 'examples'">
+                  <div class="examples">
+                    <div class="example-tools">
+                      <button class="ghost tiny" :disabled="Boolean(exampleEditing)" @click="addExample">
+                        + 新建示例
+                      </button>
+                    </div>
+                    <div v-if="exampleEditing && exampleDraft" class="example-item">
+                      <label class="field">
+                        <span>名称</span>
+                        <input v-model="exampleDraft.name" />
+                      </label>
+                      <label class="field">
+                        <span>状态码</span>
+                        <input v-model.number="exampleDraft.status" type="number" min="100" max="599" />
+                      </label>
+                      <div class="field">
+                        <span>响应头（每行 Name: Value）</span>
+                        <textarea v-model="exampleHeadersText" rows="3" class="header-input" />
+                      </div>
+                      <div class="field">
+                        <span>响应体</span>
+                        <CodeEditor
+                          v-model="exampleDraft.body"
+                          language="json"
+                          height="160px"
+                          aria-label="示例响应体"
+                        />
+                      </div>
+                      <div class="example-actions">
+                        <button class="ghost tiny" @click="cancelExampleEdit">取消</button>
+                        <button class="primary tiny" @click="saveExampleDraft">保存示例</button>
+                      </div>
+                    </div>
+                    <div v-if="!draft.examples.length && !exampleEditing" class="empty">
+                      还没有示例，点「+ 新建示例」手写一份，或发送请求后点「存为示例」。
+                    </div>
+                    <div v-for="(example, index) in draft.examples" :key="example.id" class="example-item">
+                      <div class="example-head">
+                        <strong>{{ example.name }}</strong>
+                        <span class="muted">{{ example.status }}</span>
+                        <button class="ghost tiny" :disabled="Boolean(exampleEditing)" @click="editExample(example)">
+                          编辑
+                        </button>
+                        <button class="ghost tiny" :disabled="Boolean(exampleEditing)" @click="removeExample(index)">
+                          删除
+                        </button>
+                      </div>
+                      <pre class="response-text small">{{ example.body }}</pre>
+                    </div>
+                  </div>
+                </template>
+                <template v-else-if="runResult">
                   <div v-for="item in runResult.items" :key="item.requestId" class="run-row">
                     <span class="status-pill" :class="{ bad: !item.ok }">{{ item.status || '失败' }}</span>
                     <span class="grow">{{ item.name }}</span>
@@ -1814,17 +1935,6 @@ onBeforeUnmount(() => {
                       <span>{{ item.type }} {{ item.target || '' }} {{ item.operator }} {{ item.expected }}</span>
                       <span class="muted">实际：{{ item.actual }}</span>
                       <span v-if="item.message" class="muted">{{ item.message }}</span>
-                    </div>
-                  </div>
-                  <div v-else class="examples">
-                    <div v-if="!draft.examples.length" class="empty">还没有保存示例，点击右上角「存为示例」</div>
-                    <div v-for="(example, index) in draft.examples" :key="example.id" class="example-item">
-                      <div class="example-head">
-                        <strong>{{ example.name }}</strong>
-                        <span class="muted">{{ example.status }}</span>
-                        <button class="ghost tiny" @click="removeExample(index)">删除</button>
-                      </div>
-                      <pre class="response-text small">{{ example.body }}</pre>
                     </div>
                   </div>
                 </template>
@@ -2909,7 +3019,15 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 
+.example-tools {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .example-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
@@ -2923,8 +3041,21 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.example-head button {
+.example-head button:first-of-type {
   margin-left: auto;
+}
+
+.example-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.example-item .header-input {
+  min-height: 60px;
+  resize: vertical;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
 }
 
 .danger-text {
