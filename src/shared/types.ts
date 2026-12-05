@@ -880,6 +880,7 @@ export interface DevDockApi {
   apiState(): Promise<ApiState>
   apiSaveCollection(collection: ApiCollection): Promise<ApiState>
   apiReorderCollections(ids: string[]): Promise<ApiState>
+  apiReorderNodes(collectionId: string, parentId: string, ids: string[]): Promise<ApiState>
   apiSaveFolder(collectionId: string, folder: ApiFolder, parentId?: string): Promise<ApiState>
   apiSaveRequest(collectionId: string, request: ApiRequest, folderId?: string): Promise<ApiState>
   apiRemoveNode(id: string): Promise<ApiState>

@@ -457,6 +457,50 @@ function mergeNodesSecrets(incoming: ApiNode[], existing: ApiNode[]): ApiNode[] 
   })
 }
 
+function nodeIdentifier(node: ApiNode): string {
+  return node.type === 'folder' ? node.folder.id : node.request.id
+}
+
+function findFolderNode(nodes: ApiNode[], id: string): ApiFolder | null {
+  for (const node of nodes) {
+    if (node.type !== 'folder') continue
+    if (node.folder.id === id) return node.folder
+    const found = findFolderNode(node.folder.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+/** 重排同一集合、同一父级下的目录 / 请求；跨目录移动不在此接口范围内 */
+export function reorderNodes(
+  collectionId: string,
+  parentId: string,
+  ids: string[]
+): ApiState {
+  const list = loadCollections()
+  const collection = list.find((item) => item.id === collectionId)
+  if (!collection) throw new Error('集合不存在')
+  const folder = parentId ? findFolderNode(collection.children, parentId) : null
+  if (parentId && !folder) throw new Error('目录不存在')
+  const children = folder ? folder.children : collection.children
+  const byId = new Map(children.map((node) => [nodeIdentifier(node), node]))
+  const next: ApiNode[] = []
+  for (const id of ids) {
+    const node = byId.get(id)
+    if (!node) continue
+    next.push(node)
+    byId.delete(id)
+  }
+  for (const node of children) {
+    if (byId.has(nodeIdentifier(node))) next.push(node)
+  }
+  if (folder) folder.children = next
+  else collection.children = next
+  collection.updatedAt = Date.now()
+  saveCollections(list)
+  return apiState()
+}
+
 export function reorderCollections(ids: string[]): ApiState {
   const list = loadCollections()
   const byId = new Map(list.map((item) => [item.id, item]))

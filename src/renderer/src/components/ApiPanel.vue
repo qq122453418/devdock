@@ -73,6 +73,13 @@ const search = ref('')
 const expanded = ref<Record<string, boolean>>({})
 const draggingCollection = ref('')
 const collectionDrop = ref<{ id: string; after: boolean } | null>(null)
+const draggingNode = ref<{ id: string; collectionId: string; parentId: string } | null>(null)
+const nodeDrop = ref<{
+  id: string
+  collectionId: string
+  parentId: string
+  after: boolean
+} | null>(null)
 const docs = ref('')
 const docsLoading = ref(false)
 const savedNotice = ref('')
@@ -139,7 +146,10 @@ interface TreeRow {
   name: string
   depth: number
   collectionId: string
+  /** 目录自身的 id；请求行则为所在目录 id */
   folderId: string
+  /** 所在父目录 id；集合根为 ''，用于同级拖动判断 */
+  parentFolderId: string
   hasChildren: boolean
   method?: ApiMethod
 }
@@ -156,6 +166,7 @@ const rows = computed<TreeRow[]>(() => {
           depth,
           collectionId,
           folderId: node.folder.id,
+          parentFolderId: folderId,
           hasChildren: node.folder.children.length > 0
         })
         if (expanded.value[node.folder.id] === true) {
@@ -169,6 +180,7 @@ const rows = computed<TreeRow[]>(() => {
           depth,
           collectionId,
           folderId,
+          parentFolderId: folderId,
           hasChildren: false,
           method: node.request.method
         })
@@ -183,6 +195,7 @@ const rows = computed<TreeRow[]>(() => {
       depth: 0,
       collectionId: collection.id,
       folderId: '',
+      parentFolderId: '',
       hasChildren: collection.children.length > 0
     })
     if (expanded.value[collection.id] !== false) {
@@ -868,32 +881,77 @@ function toggleExpanded(id: string, fallback: boolean): void {
   expanded.value[id] = current === undefined ? !fallback : !current
 }
 
-function onCollectionDragStart(row: TreeRow, event: DragEvent): void {
-  if (row.kind !== 'collection') return
-  draggingCollection.value = row.id
+function resetCollectionDrag(): void {
+  draggingCollection.value = ''
+  collectionDrop.value = null
+}
+
+function resetNodeDrag(): void {
+  draggingNode.value = null
+  nodeDrop.value = null
+}
+
+function resetDrag(): void {
+  resetCollectionDrag()
+  resetNodeDrag()
+}
+
+function nodeIdsOf(collectionId: string, parentId: string): string[] {
+  const collection = state.value?.collections.find((item) => item.id === collectionId)
+  if (!collection) return []
+  const nodes = parentId ? findFolder(collection.children, parentId)?.children ?? [] : collection.children
+  return nodes.map((node) => (node.type === 'folder' ? node.folder.id : node.request.id))
+}
+
+function onRowDragStart(row: TreeRow, event: DragEvent): void {
+  resetDrag()
+  if (row.kind === 'collection') {
+    draggingCollection.value = row.id
+  } else {
+    draggingNode.value = {
+      id: row.id,
+      collectionId: row.collectionId,
+      parentId: row.parentFolderId
+    }
+  }
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', row.id)
   }
 }
 
-function onCollectionDragOver(row: TreeRow, event: DragEvent): void {
-  if (!draggingCollection.value || row.kind !== 'collection' || row.id === draggingCollection.value) {
+function onRowDragOver(row: TreeRow, event: DragEvent): void {
+  if (draggingCollection.value) {
+    if (row.kind !== 'collection' || row.id === draggingCollection.value) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    collectionDrop.value = { id: row.id, after: event.clientY > rect.top + rect.height / 2 }
+    return
+  }
+  const drag = draggingNode.value
+  if (!drag || row.kind === 'collection') return
+  if (
+    row.id === drag.id ||
+    row.collectionId !== drag.collectionId ||
+    row.parentFolderId !== drag.parentId
+  ) {
     return
   }
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  collectionDrop.value = { id: row.id, after: event.clientY > rect.top + rect.height / 2 }
+  nodeDrop.value = {
+    id: row.id,
+    collectionId: drag.collectionId,
+    parentId: drag.parentId,
+    after: event.clientY > rect.top + rect.height / 2
+  }
 }
 
-function onCollectionDragLeave(row: TreeRow): void {
+function onRowDragLeave(row: TreeRow): void {
   if (collectionDrop.value?.id === row.id) collectionDrop.value = null
-}
-
-function resetCollectionDrag(): void {
-  draggingCollection.value = ''
-  collectionDrop.value = null
+  if (nodeDrop.value?.id === row.id) nodeDrop.value = null
 }
 
 async function onCollectionDrop(row: TreeRow, event: DragEvent): Promise<void> {
@@ -914,6 +972,39 @@ async function onCollectionDrop(row: TreeRow, event: DragEvent): Promise<void> {
   try {
     state.value = await window.api.apiReorderCollections(ids)
     emit('toast', '集合顺序已保存', 'ok')
+  } catch (err) {
+    emit('toast', humanize(err), 'err')
+  }
+}
+
+async function onRowDrop(row: TreeRow, event: DragEvent): Promise<void> {
+  if (draggingCollection.value) {
+    await onCollectionDrop(row, event)
+    return
+  }
+  const drag = draggingNode.value
+  const after = nodeDrop.value?.id === row.id ? nodeDrop.value.after : false
+  if (
+    !drag ||
+    row.kind === 'collection' ||
+    row.id === drag.id ||
+    row.collectionId !== drag.collectionId ||
+    row.parentFolderId !== drag.parentId
+  ) {
+    resetNodeDrag()
+    return
+  }
+  event.preventDefault()
+  resetNodeDrag()
+  const ids = nodeIdsOf(drag.collectionId, drag.parentId)
+  const from = ids.indexOf(drag.id)
+  if (from < 0 || !ids.includes(row.id)) return
+  ids.splice(from, 1)
+  const insertAt = ids.indexOf(row.id) + (after ? 1 : 0)
+  ids.splice(insertAt, 0, drag.id)
+  try {
+    state.value = await window.api.apiReorderNodes(drag.collectionId, drag.parentId, ids)
+    emit('toast', '顺序已保存', 'ok')
   } catch (err) {
     emit('toast', humanize(err), 'err')
   }
@@ -1156,19 +1247,23 @@ onBeforeUnmount(() => {
                   (row.kind !== 'request' && row.id === selected.collectionId && selected.kind === row.kind) ||
                   (row.kind === 'folder' && row.id === selected.folderId),
                 'is-collection': row.kind === 'collection',
-                dragging: draggingCollection === row.id,
-                'drop-before': collectionDrop?.id === row.id && !collectionDrop.after,
-                'drop-after': collectionDrop?.id === row.id && collectionDrop.after
+                dragging: draggingCollection === row.id || draggingNode?.id === row.id,
+                'drop-before':
+                  (collectionDrop?.id === row.id && !collectionDrop.after) ||
+                  (nodeDrop?.id === row.id && !nodeDrop.after),
+                'drop-after':
+                  (collectionDrop?.id === row.id && collectionDrop.after) ||
+                  (nodeDrop?.id === row.id && nodeDrop.after)
               }"
               :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
-              :draggable="row.kind === 'collection'"
-              :title="row.kind === 'collection' ? '拖动调整集合顺序' : ''"
+              draggable="true"
+              :title="row.kind === 'collection' ? '拖动调整集合顺序' : '拖动调整同级顺序'"
               @click="openRow(row)"
-              @dragstart="onCollectionDragStart(row, $event)"
-              @dragover="onCollectionDragOver(row, $event)"
-              @dragleave="onCollectionDragLeave(row)"
-              @drop="onCollectionDrop(row, $event)"
-              @dragend="resetCollectionDrag"
+              @dragstart="onRowDragStart(row, $event)"
+              @dragover="onRowDragOver(row, $event)"
+              @dragleave="onRowDragLeave(row)"
+              @drop="onRowDrop(row, $event)"
+              @dragend="resetDrag"
             >
               <button
                 v-if="row.hasChildren"

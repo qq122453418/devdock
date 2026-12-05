@@ -44,6 +44,7 @@ import {
   importOpenapiAndSave,
   removeCookie,
   reorderCollections,
+  reorderNodes,
   run as runApi,
   send as sendApi
 } from './services/api-client'
@@ -782,6 +783,21 @@ export function registerIpc(): void {
     }
     return reorderCollections(ids as string[])
   })
+
+  ipcMain.handle(
+    'api:reorder-nodes',
+    async (_event, collectionId: unknown, parentId: unknown, ids: unknown) => {
+      if (
+        typeof collectionId !== 'string' ||
+        typeof parentId !== 'string' ||
+        !Array.isArray(ids) ||
+        ids.some((item) => typeof item !== 'string')
+      ) {
+        throw new Error('参数错误')
+      }
+      return reorderNodes(collectionId, parentId, ids as string[])
+    }
+  )
 
   ipcMain.handle(
     'api:save-folder',
