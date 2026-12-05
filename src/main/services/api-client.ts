@@ -389,9 +389,85 @@ export function apiState(): ApiState {
   }
 }
 
+/** 命令读到的 secret 是 ***；回写时保留已有值，避免把密钥覆盖成 *** */
+function mergeKeyValues(incoming: ApiKeyValue[], existing?: ApiKeyValue[]): ApiKeyValue[] {
+  if (!existing?.length) return incoming
+  return incoming.map((item) => {
+    if (item.value !== '***') return item
+    const match = existing.find((entry) => entry.id === item.id) ?? existing.find((entry) => entry.key === item.key)
+    return match ? { ...item, value: match.value } : item
+  })
+}
+
+function mergeRequestSecrets(incoming: ApiRequest, existing?: ApiRequest): ApiRequest {
+  if (!existing) return incoming
+  return {
+    ...incoming,
+    params: mergeKeyValues(incoming.params, existing.params),
+    headers: mergeKeyValues(incoming.headers, existing.headers),
+    body: {
+      ...incoming.body,
+      params: mergeKeyValues(incoming.body.params, existing.body.params)
+    },
+    auth: {
+      ...incoming.auth,
+      token: incoming.auth.token === '***' ? existing.auth.token : incoming.auth.token,
+      password: incoming.auth.password === '***' ? existing.auth.password : incoming.auth.password,
+      value: incoming.auth.value === '***' ? existing.auth.value : incoming.auth.value
+    },
+    examples: incoming.examples.map((example) => {
+      if (example.body) return example
+      const match = existing.examples.find((entry) => entry.id === example.id)
+      return match ? { ...example, body: match.body } : example
+    })
+  }
+}
+
+function findRequestInNodes(nodes: ApiNode[], id: string): ApiRequest | undefined {
+  for (const node of nodes) {
+    if (node.type === 'request' && node.request.id === id) return node.request
+    if (node.type === 'folder') {
+      const found = findRequestInNodes(node.folder.children, id)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+function mergeNodesSecrets(incoming: ApiNode[], existing: ApiNode[]): ApiNode[] {
+  return incoming.map((node) => {
+    if (node.type === 'request') {
+      const match = existing.find(
+        (entry): entry is { type: 'request'; request: ApiRequest } =>
+          entry.type === 'request' && entry.request.id === node.request.id
+      )
+      return { type: 'request', request: mergeRequestSecrets(node.request, match?.request) }
+    }
+    const match = existing.find(
+      (entry): entry is { type: 'folder'; folder: ApiFolder } =>
+        entry.type === 'folder' && entry.folder.id === node.folder.id
+    )
+    return {
+      type: 'folder',
+      folder: {
+        ...node.folder,
+        children: mergeNodesSecrets(node.folder.children, match?.folder.children ?? [])
+      }
+    }
+  })
+}
+
 export function saveCollection(collection: ApiCollection): ApiState {
-  const next = normalizeCollection({ ...collection, updatedAt: Date.now() })
   const list = loadCollections()
+  const existing = list.find((item) => item.id === collection.id)
+  const merged = existing
+    ? {
+        ...collection,
+        variables: mergeKeyValues(collection.variables, existing.variables),
+        children: mergeNodesSecrets(collection.children, existing.children)
+      }
+    : collection
+  const next = normalizeCollection({ ...merged, updatedAt: Date.now() })
   const index = list.findIndex((item) => item.id === next.id)
   if (index >= 0) list[index] = next
   else list.unshift(next)
@@ -420,7 +496,11 @@ export function saveRequest(collectionId: string, request: ApiRequest, folderId?
   const list = loadCollections()
   const collection = list.find((item) => item.id === collectionId)
   if (!collection) throw new Error('集合不存在')
-  const next = normalizeRequest({ ...request, id: request.id || newId('req') })
+  const existing = request.id ? findRequestInNodes(collection.children, request.id) : undefined
+  const next = normalizeRequest({
+    ...mergeRequestSecrets(request, existing),
+    id: request.id || newId('req')
+  })
   if (upsertRequest(collection.children, next)) {
     collection.updatedAt = Date.now()
     saveCollections(list)
@@ -453,12 +533,16 @@ export function removeNode(id: string): ApiState {
 export function saveEnvironment(environment: ApiEnvironment | null, globals?: ApiKeyValue[]): ApiState {
   const file = loadEnvironmentFile()
   if (environment) {
-    const next = normalizeEnvironment(environment)
+    const current = file.environments.find((item) => item.id === environment.id)
+    const next = normalizeEnvironment({
+      ...environment,
+      variables: mergeKeyValues(environment.variables, current?.variables)
+    })
     const index = file.environments.findIndex((item) => item.id === next.id)
     if (index >= 0) file.environments[index] = next
     else file.environments.unshift(next)
   }
-  if (globals) file.globals = normalizeKeyValues(globals)
+  if (globals) file.globals = normalizeKeyValues(mergeKeyValues(globals, file.globals))
   saveEnvironmentFile(file)
   return apiState()
 }
