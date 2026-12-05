@@ -2000,11 +2000,6 @@ onBeforeUnmount(() => {
                 <span class="mock-collection-count">{{ item.requestCount }} 个请求</span>
                 <button class="ghost tiny" @click="copyMockUrl(item.baseUrl)">复制集合</button>
               </div>
-              <div v-for="request in item.requests" :key="request.id" class="mock-request-row">
-                <span class="mock-request-name">{{ request.method }} {{ request.name }}</span>
-                <code>{{ request.url }}</code>
-                <button class="ghost tiny" @click="copyMockUrl(request.url)">复制</button>
-              </div>
             </div>
           </div>
           <div v-if="mockState?.duplicates.length" class="mock-conflicts">
@@ -3053,25 +3048,6 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-.mock-request-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-left: 12px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.mock-request-name {
-  min-width: 120px;
-  color: var(--text);
-}
-
-.mock-request-row code {
-  flex: 1;
-}
-
 .mock-skipped {
   display: grid;
   gap: 2px;
@@ -3083,7 +3059,6 @@ onBeforeUnmount(() => {
 }
 
 .mock-collection-row code,
-.mock-request-row code,
 .mock-duplicate-row code {
   overflow-wrap: anywhere;
 }
