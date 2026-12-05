@@ -680,25 +680,30 @@ async function saveMeta(): Promise<void> {
   if (!value || !value.name.trim()) return
   try {
     if (value.kind === 'collection' && selectedCollection.value) {
-      state.value = await window.api.apiSaveCollection({
-        ...selectedCollection.value,
-        name: value.name.trim(),
-        description: value.description,
-        variables: clone(value.variables),
-        preScript: value.preScript,
-        postScript: value.postScript
-      })
+      state.value = await window.api.apiSaveCollection(
+        clone({
+          ...selectedCollection.value,
+          name: value.name.trim(),
+          description: value.description,
+          variables: value.variables,
+          preScript: value.preScript,
+          postScript: value.postScript
+        })
+      )
       await loadDocs(value.id)
     } else if (value.kind === 'folder' && selectedCollection.value) {
       const folder = findFolder(selectedCollection.value.children, value.id)
       if (folder) {
-        state.value = await window.api.apiSaveFolder(selectedCollection.value.id, {
-          ...folder,
-          name: value.name.trim(),
-          description: value.description,
-          preScript: value.preScript,
-          postScript: value.postScript
-        })
+        state.value = await window.api.apiSaveFolder(
+          selectedCollection.value.id,
+          clone({
+            ...folder,
+            name: value.name.trim(),
+            description: value.description,
+            preScript: value.preScript,
+            postScript: value.postScript
+          })
+        )
       }
     }
     meta.value = null
