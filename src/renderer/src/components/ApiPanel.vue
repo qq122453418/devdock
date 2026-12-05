@@ -80,6 +80,21 @@ const nodeDrop = ref<{
   parentId: string
   mode: 'before' | 'after' | 'inside'
 } | null>(null)
+const assertHelpOpen = ref(false)
+const assertHelpPosition = ref({ left: 0, top: 0 })
+
+function showAssertHelp(event: Event): void {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const left = Math.max(12, Math.min(rect.left, window.innerWidth - 390))
+  const top =
+    rect.bottom + 230 > window.innerHeight ? Math.max(12, rect.top - 222) : rect.bottom + 8
+  assertHelpPosition.value = { left, top }
+  assertHelpOpen.value = true
+}
+
+function hideAssertHelp(): void {
+  assertHelpOpen.value = false
+}
 const docs = ref('')
 const docsLoading = ref(false)
 const savedNotice = ref('')
@@ -1529,8 +1544,34 @@ onBeforeUnmount(() => {
                     <input v-model="item.value" placeholder="期望值" />
                     <button class="ghost tiny" @click="draft.assertions.splice(index, 1)">删除</button>
                   </div>
-                  <button class="ghost tiny" @click="addAssertion">添加断言</button>
-                  <p class="hint">time 单位为毫秒；json 支持 data.list[0].id 这种路径。脚本里的 assert() 也会显示在结果中。</p>
+                  <div class="assert-actions">
+                    <button class="ghost tiny" @click="addAssertion">添加断言</button>
+                    <span
+                      class="help-trigger"
+                      tabindex="0"
+                      @mouseenter="showAssertHelp"
+                      @mouseleave="hideAssertHelp"
+                      @focus="showAssertHelp"
+                      @blur="hideAssertHelp"
+                    >
+                      ⓘ 说明
+                    </span>
+                  </div>
+                  <Teleport to="body">
+                    <div
+                      v-if="assertHelpOpen"
+                      class="assert-help"
+                      :style="{ left: `${assertHelpPosition.left}px`, top: `${assertHelpPosition.top}px` }"
+                    >
+                      <p><strong>status</strong>：响应状态码，例如 200</p>
+                      <p><strong>json</strong>：响应 JSON 字段，路径支持 <code>data.token</code>、<code>list[0].id</code></p>
+                      <p><strong>header</strong>：响应头，名称不区分大小写</p>
+                      <p><strong>text</strong>：响应文本</p>
+                      <p><strong>time</strong>：响应耗时，单位毫秒</p>
+                      <p>操作符：eq 等于、neq 不等于、contains 包含、exists 存在、lt 小于、gt 大于</p>
+                      <p>断言只做校验，不影响请求；批量运行失败默认停止；脚本里的 assert() 也会合并到结果。</p>
+                    </div>
+                  </Teleport>
                 </div>
 
                 <div v-else-if="editorTab === 'extract'" class="pane">
@@ -2427,6 +2468,60 @@ onBeforeUnmount(() => {
 .assert-row .target {
   flex: 1;
   min-width: 130px;
+}
+
+.assert-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.help-trigger {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: help;
+  user-select: none;
+}
+
+.help-trigger:hover,
+.help-trigger:focus {
+  color: var(--accent);
+  outline: none;
+}
+
+.assert-help {
+  position: fixed;
+  z-index: 90;
+  width: 370px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.assert-help p {
+  margin: 0 0 5px;
+}
+
+.assert-help p:last-child {
+  margin-bottom: 0;
+}
+
+.assert-help strong {
+  color: var(--accent);
+}
+
+.assert-help code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--accent);
+  font-family: 'Cascadia Code', Consolas, monospace;
 }
 
 .hint {
