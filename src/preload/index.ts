@@ -8,6 +8,17 @@ import type {
   AiTrustedMode,
   AppConfig,
   AppPreferences,
+  ApiCollection,
+  ApiEnvironment,
+  ApiFolder,
+  ApiKeyValue,
+  ApiRequest,
+  ApiRequestDraft,
+  ApiRunInput,
+  ApiRunResult,
+  ApiSendInput,
+  ApiSendResult,
+  ApiState,
   CreateAccountInput,
   DevDockApi,
   DownloadProgress,
@@ -118,6 +129,35 @@ const api: DevDockApi = {
   taskStart: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:start', id),
   taskStop: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:stop', id),
   taskLog: (id: string, lines: number): Promise<string> => ipcRenderer.invoke('tasks:log', id, lines),
+  apiState: (): Promise<ApiState> => ipcRenderer.invoke('api:state'),
+  apiSaveCollection: (collection: ApiCollection): Promise<ApiState> =>
+    ipcRenderer.invoke('api:save-collection', collection),
+  apiSaveFolder: (collectionId: string, folder: ApiFolder, parentId?: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:save-folder', collectionId, folder, parentId),
+  apiSaveRequest: (collectionId: string, request: ApiRequest, folderId?: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:save-request', collectionId, request, folderId),
+  apiRemoveNode: (id: string): Promise<ApiState> => ipcRenderer.invoke('api:remove-node', id),
+  apiSaveEnvironment: (
+    environment: ApiEnvironment | null,
+    globals?: ApiKeyValue[]
+  ): Promise<ApiState> => ipcRenderer.invoke('api:save-environment', environment, globals),
+  apiRemoveEnvironment: (id: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:remove-environment', id),
+  apiSend: (input: ApiSendInput): Promise<ApiSendResult> => ipcRenderer.invoke('api:send', input),
+  apiRun: (input: ApiRunInput): Promise<ApiRunResult> => ipcRenderer.invoke('api:run', input),
+  apiImportCurl: (text: string): Promise<ApiRequestDraft> =>
+    ipcRenderer.invoke('api:import-curl', text),
+  apiImportOpenapi: (text?: string, path?: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:import-openapi', text, path),
+  apiPickOpenapi: (): Promise<string> => ipcRenderer.invoke('api:pick-openapi'),
+  apiDocs: (collectionId: string): Promise<{ markdown: string }> =>
+    ipcRenderer.invoke('api:docs', collectionId),
+  apiExportDocs: (collectionId: string): Promise<string> =>
+    ipcRenderer.invoke('api:export-docs', collectionId),
+  apiHistoryClear: (): Promise<ApiState> => ipcRenderer.invoke('api:history-clear'),
+  apiRemoveCookie: (domain: string, name: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:remove-cookie', domain, name),
+  apiClearCookies: (): Promise<ApiState> => ipcRenderer.invoke('api:clear-cookies'),
   preferences: () => ipcRenderer.invoke('app:preferences'),
   updatePreferences: (patch: Partial<AppPreferences>) => ipcRenderer.invoke('app:update-preferences', patch),
   globalCommands: () => ipcRenderer.invoke('env:commands'),

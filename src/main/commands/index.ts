@@ -9,6 +9,7 @@ import { logCommands } from './log'
 import { configCommands } from './config'
 import { envCommands } from './env'
 import { jobCommands } from './job'
+import { apiCommands } from './api'
 
 let registered = false
 
@@ -26,7 +27,8 @@ export function registerAllCommands(): void {
     ...logCommands,
     ...configCommands,
     ...envCommands,
-    ...jobCommands
+    ...jobCommands,
+    ...apiCommands
   ])
 }
 

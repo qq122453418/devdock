@@ -139,7 +139,16 @@ export function redactCommandArgs(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.map((item) => redactCommandArgs(item, depth + 1))
   if (!value || typeof value !== 'object') return value
   const result: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+  const record = value as Record<string, unknown>
+  // 键值对形式的敏感项（如请求头 Authorization、变量 secret）
+  if (
+    typeof record.key === 'string' &&
+    SECRET_KEY.test(record.key) &&
+    typeof record.value === 'string'
+  ) {
+    return { ...record, value: '***' }
+  }
+  for (const [key, item] of Object.entries(record)) {
     if (SECRET_KEY.test(key)) {
       result[key] = '***'
       continue

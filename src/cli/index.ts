@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -31,6 +31,7 @@ const BOOLEAN_FLAGS = new Set([
   'no-auto-start',
   'auto-restart',
   'no-auto-restart',
+  'no-stop-on-failure',
   'help'
 ])
 
@@ -483,6 +484,62 @@ async function loadTask(args: ParsedArgs, info: ControlFile): Promise<Record<str
   return matches[0]
 }
 
+function repeatedFlags(args: ParsedArgs, key: string): string[] {
+  return args.flags.get(key) ?? []
+}
+
+function variablesFlag(args: ParsedArgs): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const entry of repeatedFlags(args, 'var')) {
+    const index = entry.indexOf('=')
+    if (index > 0) map[entry.slice(0, index)] = entry.slice(index + 1)
+  }
+  return map
+}
+
+function inlineApiRequest(args: ParsedArgs, url: string): Record<string, unknown> {
+  const headers = repeatedFlags(args, 'header').map((line, index) => {
+    const colon = line.indexOf(':')
+    return {
+      id: `cli-h-${index}`,
+      key: colon > 0 ? line.slice(0, colon).trim() : line.trim(),
+      value: colon > 0 ? line.slice(colon + 1).trim() : '',
+      enabled: true
+    }
+  })
+  const params = repeatedFlags(args, 'query').map((line, index) => {
+    const equals = line.indexOf('=')
+    return {
+      id: `cli-q-${index}`,
+      key: equals > 0 ? line.slice(0, equals) : line,
+      value: equals > 0 ? line.slice(equals + 1) : '',
+      enabled: true
+    }
+  })
+  const body = flag(args, 'body') ?? flag(args, 'data') ?? ''
+  const mode = body
+    ? /^\s*[[{]/.test(body) ||
+      headers.some((item) => item.key.toLowerCase() === 'content-type' && /json/i.test(item.value))
+      ? 'json'
+      : 'text'
+    : 'none'
+  const bearer = flag(args, 'bearer')
+  const basic = flag(args, 'basic')
+  return {
+    name: url,
+    method: (flag(args, 'method') ?? (body ? 'POST' : 'GET')).toUpperCase(),
+    url,
+    headers,
+    params,
+    body: { mode, text: body, params: [], filePath: '' },
+    auth: bearer
+      ? { type: 'bearer', token: bearer }
+      : basic
+        ? { type: 'basic', username: basic.split(':')[0] ?? '', password: basic.split(':').slice(1).join(':') }
+        : { type: 'none' }
+  }
+}
+
 async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Request> {
   const [group, sub] = args.words
   const kind = args.words[2] ?? flag(args, 'kind')
@@ -809,6 +866,86 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
         '用法：devdock env <status|enable|disable|install-composer|uninstall-composer> [php|mysql|composer]'
       )
     }
+    case 'api': {
+      const action = sub ?? 'list'
+      const vars = variablesFlag(args)
+      const env = flag(args, 'env')
+      if (action === 'list') return { command: 'api.list', params: {} }
+      if (action === 'get') {
+        return {
+          command: 'api.get',
+          params: {
+            ref: required(args.words[2] ?? flag(args, 'ref'), '缺少请求 id 或名称'),
+            collection: flag(args, 'collection')
+          }
+        }
+      }
+      if (action === 'send') {
+        const target = required(args.words[2] ?? flag(args, 'url'), '缺少请求 id / 名称 / URL')
+        if (/^https?:\/\//i.test(target)) {
+          return {
+            command: 'api.send',
+            params: {
+              request: inlineApiRequest(args, target),
+              environment: env,
+              variables: Object.keys(vars).length ? vars : undefined
+            }
+          }
+        }
+        return {
+          command: 'api.send',
+          params: {
+            ref: target,
+            collectionId: flag(args, 'collection'),
+            environment: env,
+            variables: Object.keys(vars).length ? vars : undefined
+          }
+        }
+      }
+      if (action === 'run') {
+        return {
+          command: 'api.run',
+          params: {
+            collection: required(args.words[2] ?? flag(args, 'collection'), '缺少集合 id 或名称'),
+            environment: env,
+            variables: Object.keys(vars).length ? vars : undefined,
+            stopOnFailure: !args.boolean.has('no-stop-on-failure')
+          }
+        }
+      }
+      if (action === 'docs') {
+        return {
+          command: 'api.docs',
+          params: { collection: required(args.words[2] ?? flag(args, 'collection'), '缺少集合 id 或名称') }
+        }
+      }
+      if (action === 'import-curl') {
+        return {
+          command: 'api.importCurl',
+          params: {
+            text: required(flag(args, 'text') ?? args.words.slice(2).join(' '), '缺少 curl 命令')
+          }
+        }
+      }
+      if (action === 'import-openapi') {
+        return {
+          command: 'api.importOpenapi',
+          params: {
+            path: required(args.words[2] ?? flag(args, 'path'), '缺少 OpenAPI JSON 文件路径'),
+            name: flag(args, 'name')
+          }
+        }
+      }
+      if (action === 'remove') {
+        return {
+          command: 'api.removeNode',
+          params: { id: required(args.words[2] ?? flag(args, 'id'), '缺少节点 id') }
+        }
+      }
+      throw new Error(
+        '用法：devdock api <list|get|send|run|docs|import-curl|import-openapi|remove> [参数]'
+      )
+    }
     default:
       throw new Error(`未知命令：${group ?? ''}；运行 devdock --help 查看用法`)
   }
@@ -913,6 +1050,63 @@ function formatResult(request: Request, data: unknown): string {
       })
       .join('\n')
   }
+  if (request.command === 'api.list') {
+    const state = data as {
+      collections: Array<{ name: string; children: unknown[] }>
+      environments: Array<{ name: string }>
+    }
+    const lines = state.collections.length
+      ? state.collections.map((item) => `${item.name}（${item.children.length} 个顶层节点）`)
+      : ['还没有接口集合']
+    lines.push(`环境：${state.environments.map((item) => item.name).join('、') || '无'}`)
+    return lines.join('\n')
+  }
+  if (request.command === 'api.send') {
+    const result = data as {
+      ok: boolean
+      status: number
+      statusText: string
+      url: string
+      durationMs: number
+      size: number
+      body: string
+      binary: boolean
+      error?: string
+      assertions: Array<{ passed: boolean; target: string; expected: string; actual: string }>
+    }
+    if (result.error) return `请求失败：${result.error}`
+    const lines = [
+      `${result.status} ${result.statusText}  ${result.durationMs}ms  ${result.size}B`,
+      result.url
+    ]
+    for (const item of result.assertions) {
+      lines.push(`${item.passed ? '[ok]' : '[!!]'} ${item.target} 期望 ${item.expected}，实际 ${item.actual}`)
+    }
+    if (!result.binary) lines.push('', result.body.slice(0, 8000))
+    return lines.join('\n')
+  }
+  if (request.command === 'api.run') {
+    const result = data as {
+      total: number
+      passed: number
+      failed: number
+      stopped: boolean
+      items: Array<{ name: string; ok: boolean; status: number; durationMs: number; error?: string }>
+    }
+    return [
+      `共 ${result.total} 个请求，通过 ${result.passed}，失败 ${result.failed}${result.stopped ? '（已停止）' : ''}`,
+      ...result.items.map(
+        (item) =>
+          `${item.ok ? '[ok]' : '[!!]'} ${item.name}  ${item.status}  ${item.durationMs}ms${
+            item.error ? `  ${item.error}` : ''
+          }`
+      )
+    ].join('\n')
+  }
+  if (request.command === 'api.docs') {
+    const result = data as { markdown: string; savedTo?: string }
+    return result.savedTo ? `已写入 ${result.savedTo}\n\n${result.markdown}` : result.markdown
+  }
   if (request.command === 'db.list') {
     const databases = (data as { databases: string[] }).databases
     return databases.length ? databases.join('\n') : '没有数据库'
@@ -958,6 +1152,14 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   db create-account --user u --password p --database 库 [--read-only]
   db drop-account --user u [--host localhost] --confirm u@localhost
   log read <nginx|php|mysql|redis> [--lines 200]
+  api list
+  api get <请求 id|名称> [--collection 集合]
+  api send <请求 id|名称|URL> [--env 环境] [--var k=v] [--method GET] [--header "K: V"] [--query k=v] [--body 文本] [--bearer token]
+  api run <集合> [--env 环境] [--var k=v] [--no-stop-on-failure]
+  api docs <集合> [--out docs\api.md]
+  api import-curl "<curl 命令>"
+  api import-openapi <openapi.json> [--name 集合名]
+  api remove <节点 id> --confirm <节点名>
   job list | job get <jobId> | job cancel <jobId>
   config get | config set --config @配置.json
   env status | env install-composer | env uninstall-composer
@@ -1058,6 +1260,15 @@ async function main(): Promise<number> {
         )
         return 6
       }
+    }
+  }
+
+  if (finalResult.ok && request.command === 'api.docs') {
+    const out = flag(args, 'out')
+    const markdown = (finalResult.data as { markdown?: string }).markdown ?? ''
+    if (out) {
+      writeFileSync(out, markdown, 'utf8')
+      finalResult = { ...finalResult, data: { savedTo: out, markdown } }
     }
   }
 

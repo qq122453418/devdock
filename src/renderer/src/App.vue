@@ -8,6 +8,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
+import ApiPanel from './components/ApiPanel.vue'
 import type {
   AiConfirmationDecision,
   AiConfirmationRequest,
@@ -30,6 +31,7 @@ const update = ref<UpdateInfo | null>(null)
 const aboutOpen = ref(false)
 const settingsOpen = ref(false)
 const aiOpen = ref(false)
+const apiOpen = ref(false)
 const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
 const mongoOpen = ref(false)
@@ -483,6 +485,7 @@ onBeforeUnmount(() => {
         <button :disabled="busyAll" @click="startAllServices">{{ busyAll ? '启动中…' : '启动全部' }}</button>
         <button @click="settingsOpen = true">设置</button>
         <button @click="aiOpen = true">AI 接入</button>
+        <button @click="apiOpen = true">接口调试</button>
         <button @click="siteOpen = true">站点管理</button>
         <button @click="mysqlOpen = true">MySQL 管理</button>
         <button @click="openPath('home')">根目录</button>
@@ -578,6 +581,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />
     <AiPanel v-if="aiOpen" @close="aiOpen = false" @toast="showToast" />
+    <ApiPanel v-if="apiOpen" @close="apiOpen = false" @toast="showToast" />
     <SettingsPanel
       v-if="settingsOpen"
       @close="settingsOpen = false"

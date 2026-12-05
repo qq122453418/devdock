@@ -22,6 +22,8 @@ export const genDir = join(configDir, 'gen')
 export const dataDir = join(homeDir, 'data')
 /** 站点任务运行数据：队列 pid 文件 */
 export const tasksDataDir = join(dataDir, 'tasks')
+/** 接口调试：集合 / 环境 / 历史 / Cookie */
+export const apiClientDir = join(dataDir, 'api-client')
 /** 站点任务日志：logs/site-tasks/<taskId>.log */
 export const siteTasksLogDir = join(logsDir, 'site-tasks')
 export const mysqlDataRoot = join(dataDir, 'mysql')
@@ -63,6 +65,7 @@ export function initDirs(): void {
     genDir,
     dataDir,
     tasksDataDir,
+    apiClientDir,
     siteTasksLogDir,
     mysqlDataRoot,
     redisDataRoot,

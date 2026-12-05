@@ -148,6 +148,14 @@ export async function handleMcp(
           mimeType: 'application/json'
         })
       }
+      if (hasScopes(identity.scopes, ['api:read'])) {
+        resources.push({
+          uri: 'devdock://apis',
+          name: '接口集合',
+          description: '接口调试集合、环境、全局变量与最近历史（secret 变量脱敏）',
+          mimeType: 'application/json'
+        })
+      }
       if (hasScopes(identity.scopes, ['log:read'])) {
         for (const kind of LOG_KINDS) {
           resources.push({
@@ -183,6 +191,21 @@ export async function handleMcp(
           return errorResult(id, -32001, '当前 token 没有 task:read 权限')
         }
         const result = await dispatch('task.list', {}, opts)
+        return textResult(id, {
+          contents: [
+            {
+              uri,
+              mimeType: 'application/json',
+              text: JSON.stringify(result.ok ? result.data : result, null, 2)
+            }
+          ]
+        })
+      }
+      if (uri === 'devdock://apis') {
+        if (!hasScopes(identity.scopes, ['api:read'])) {
+          return errorResult(id, -32001, '当前 token 没有 api:read 权限')
+        }
+        const result = await dispatch('api.list', {}, opts)
         return textResult(id, {
           contents: [
             {

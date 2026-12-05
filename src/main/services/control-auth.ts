@@ -21,7 +21,8 @@ const READ_SCOPES: CommandScope[] = [
   'db:read',
   'log:read',
   'config:read',
-  'env:read'
+  'env:read',
+  'api:read'
 ]
 
 const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
@@ -32,7 +33,8 @@ const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
     'version:write',
     'site:write',
     'config:write',
-    'env:write'
+    'env:write',
+    'api:write'
   ],
   trusted: [
     ...READ_SCOPES,
@@ -42,7 +44,8 @@ const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
     'task:write',
     'db:write',
     'config:write',
-    'env:write'
+    'env:write',
+    'api:write'
   ]
 }
 

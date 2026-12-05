@@ -20,6 +20,8 @@ export type CommandScope =
   | 'config:write'
   | 'env:read'
   | 'env:write'
+  | 'api:read'
+  | 'api:write'
 
 export interface SchemaProperty {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object'

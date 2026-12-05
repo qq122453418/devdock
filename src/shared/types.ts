@@ -566,6 +566,242 @@ export interface AppConfig {
   runtime: RuntimeConfig
 }
 
+// ---------- 接口调试（P27） ----------
+
+export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
+export type ApiBodyMode = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'binary'
+export type ApiAuthType = 'none' | 'bearer' | 'basic' | 'apikey'
+
+export interface ApiKeyValue {
+  id: string
+  key: string
+  value: string
+  enabled: boolean
+  /** 为 true 时命令输出与文档导出中脱敏 */
+  secret?: boolean
+}
+
+export interface ApiBody {
+  mode: ApiBodyMode
+  text: string
+  params: ApiKeyValue[]
+  filePath: string
+}
+
+export interface ApiAuth {
+  type: ApiAuthType
+  token: string
+  username: string
+  password: string
+  /** apikey 的键名 */
+  key: string
+  value: string
+  in: 'header' | 'query'
+}
+
+export type ApiAssertionType = 'status' | 'json' | 'header' | 'text' | 'time'
+export type ApiAssertionOperator = 'eq' | 'neq' | 'contains' | 'exists' | 'lt' | 'gt'
+
+export interface ApiAssertion {
+  id: string
+  type: ApiAssertionType
+  /** json 路径或响应头名 */
+  target: string
+  operator: ApiAssertionOperator
+  value: string
+  enabled: boolean
+}
+
+export type ApiExtractType = 'json' | 'header' | 'cookie'
+
+export interface ApiExtractRule {
+  id: string
+  /** 写入的变量名 */
+  name: string
+  type: ApiExtractType
+  /** JSON 路径 / 头名 / Cookie 名 */
+  path: string
+  enabled: boolean
+}
+
+export interface ApiResponseHeader {
+  name: string
+  value: string
+}
+
+export interface ApiExample {
+  id: string
+  name: string
+  status: number
+  headers: ApiResponseHeader[]
+  body: string
+  at: number
+}
+
+export interface ApiRequest {
+  id: string
+  name: string
+  method: ApiMethod
+  url: string
+  params: ApiKeyValue[]
+  headers: ApiKeyValue[]
+  body: ApiBody
+  auth: ApiAuth
+  /** Markdown 说明，用于文档页与导出 */
+  description: string
+  assertions: ApiAssertion[]
+  extract: ApiExtractRule[]
+  examples: ApiExample[]
+  preScript: string
+  postScript: string
+  followRedirects: boolean
+  verifyTls: boolean
+  timeoutMs: number
+}
+
+export type ApiNode = { type: 'folder'; folder: ApiFolder } | { type: 'request'; request: ApiRequest }
+
+export interface ApiFolder {
+  id: string
+  name: string
+  description: string
+  preScript: string
+  postScript: string
+  children: ApiNode[]
+}
+
+export interface ApiCollection {
+  id: string
+  name: string
+  description: string
+  variables: ApiKeyValue[]
+  preScript: string
+  postScript: string
+  children: ApiNode[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ApiEnvironment {
+  id: string
+  name: string
+  variables: ApiKeyValue[]
+}
+
+export interface ApiHistoryEntry {
+  id: string
+  at: number
+  request: ApiRequest
+  status: number
+  statusText: string
+  durationMs: number
+  size: number
+  url: string
+  error?: string
+}
+
+export interface ApiCookie {
+  domain: string
+  name: string
+  value: string
+  path: string
+  expiresAt?: number
+  httpOnly: boolean
+  secure: boolean
+  sameSite?: string
+  /** 没有 Domain 属性时只对请求主机生效 */
+  hostOnly: boolean
+}
+
+export interface ApiSendInput {
+  /** 已保存请求的 id 或名称 */
+  ref?: string
+  /** 内联请求；与 ref 二选一 */
+  request?: ApiRequest
+  collectionId?: string
+  environmentId?: string
+  variables?: Record<string, string>
+  /** 默认 true；批量运行时逐条写入历史 */
+  saveHistory?: boolean
+}
+
+export interface ApiAssertionResult {
+  id: string
+  type: ApiAssertionType | 'script'
+  target: string
+  operator: ApiAssertionOperator
+  expected: string
+  actual: string
+  passed: boolean
+  message?: string
+}
+
+export interface ApiScriptLog {
+  level: 'log' | 'warn' | 'error'
+  text: string
+}
+
+export interface ApiSendResult {
+  ok: boolean
+  status: number
+  statusText: string
+  url: string
+  durationMs: number
+  size: number
+  headers: ApiResponseHeader[]
+  body: string
+  /** 二进制响应时 body 为 base64 */
+  binary: boolean
+  truncated: boolean
+  contentType: string
+  assertions: ApiAssertionResult[]
+  extracted: Record<string, string>
+  logs: ApiScriptLog[]
+  cookies: ApiCookie[]
+  missingVariables: string[]
+  error?: string
+}
+
+export interface ApiRunInput {
+  collectionId: string
+  environmentId?: string
+  variables?: Record<string, string>
+  /** 默认 true */
+  stopOnFailure?: boolean
+}
+
+export interface ApiRunItem {
+  requestId: string
+  name: string
+  ok: boolean
+  status: number
+  durationMs: number
+  passed: number
+  failed: number
+  error?: string
+}
+
+export interface ApiRunResult {
+  total: number
+  passed: number
+  failed: number
+  stopped: boolean
+  items: ApiRunItem[]
+}
+
+export interface ApiState {
+  collections: ApiCollection[]
+  environments: ApiEnvironment[]
+  globals: ApiKeyValue[]
+  history: ApiHistoryEntry[]
+  cookies: ApiCookie[]
+}
+
+export interface ApiRequestDraft {
+  request: ApiRequest
+  warnings: string[]
+}
+
 export interface DevDockApi {
   getState(): Promise<AppState>
   getInfo(): Promise<AppInfo>
@@ -641,6 +877,23 @@ export interface DevDockApi {
   taskStart(id: string): Promise<SiteTasksState>
   taskStop(id: string): Promise<SiteTasksState>
   taskLog(id: string, lines: number): Promise<string>
+  apiState(): Promise<ApiState>
+  apiSaveCollection(collection: ApiCollection): Promise<ApiState>
+  apiSaveFolder(collectionId: string, folder: ApiFolder, parentId?: string): Promise<ApiState>
+  apiSaveRequest(collectionId: string, request: ApiRequest, folderId?: string): Promise<ApiState>
+  apiRemoveNode(id: string): Promise<ApiState>
+  apiSaveEnvironment(environment: ApiEnvironment | null, globals?: ApiKeyValue[]): Promise<ApiState>
+  apiRemoveEnvironment(id: string): Promise<ApiState>
+  apiSend(input: ApiSendInput): Promise<ApiSendResult>
+  apiRun(input: ApiRunInput): Promise<ApiRunResult>
+  apiImportCurl(text: string): Promise<ApiRequestDraft>
+  apiImportOpenapi(text?: string, path?: string): Promise<ApiState>
+  apiPickOpenapi(): Promise<string>
+  apiDocs(collectionId: string): Promise<{ markdown: string }>
+  apiExportDocs(collectionId: string): Promise<string>
+  apiHistoryClear(): Promise<ApiState>
+  apiRemoveCookie(domain: string, name: string): Promise<ApiState>
+  apiClearCookies(): Promise<ApiState>
   preferences(): Promise<PreferencesState>
   updatePreferences(patch: Partial<AppPreferences>): Promise<PreferencesState>
   globalCommands(): Promise<GlobalCommandsState>

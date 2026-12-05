@@ -2,7 +2,7 @@
 
 Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 
-支持多版本运行时管理、多站点与 HTTPS、MySQL 图形化管理、站点开发同步，并提供本地 CLI 与 MCP 接入。
+支持多版本运行时管理、多站点与 HTTPS、MySQL 图形化管理、站点开发同步、接口调试与文档，并提供本地 CLI 与 MCP 接入。
 
 ## 快速开始
 
@@ -22,6 +22,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
 - 开发同步：BrowserSync 监听站点目录自动刷新，可配置端口、访问路径与局域网
 - 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
+- 接口调试：集合 / 目录 / 请求三级管理，环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；请求说明与示例可直接渲染成接口文档并导出 Markdown
 - 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf / mongod.conf，手改内容保留
 - 全局命令：把 `php` / `mysql` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键安装 / 升级 / 卸载，优先跟随终端 PATH 中的 PHP
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
@@ -43,6 +44,10 @@ devdock task list
 devdock task add --site blog --kind cron --name 每分钟调度 --command "artisan schedule:run" --cron "* * * * *"
 devdock task log 每分钟调度
 devdock db query "SELECT VERSION()"
+devdock api send 登录 --env 开发 --var username=demo
+devdock api run 用户中心 --env 开发
+devdock api docs 用户中心 --out docs\api.md
+devdock api import-openapi D:\api\openapi.json
 devdock commands --json
 ```
 
@@ -59,6 +64,7 @@ devdock commands --json
 - 标准档调用危险操作时，DevDock 会自动从托盘 / 最小化状态唤起窗口并弹出授权框，同时发送系统通知；可选「允许一次」「允许 30 分钟」「拒绝」
 - 只提供命令注册表生成的 tools 与状态 / 日志 / 站点任务资源，不提供通用 shell
 - 站点任务工具（`task_list` / `task_get` / `task_save` / `task_run` 等）带字段说明与 cron 示例；写操作只对 trusted token 出现
+- 接口调试工具（`api_list` / `api_get` / `api_send` / `api_run` / `api_docs` 等）由 `api:read` / `api:write` 控制；发请求需要 `api:write`，`devdock://apis` 资源可读取集合与环境（secret 变量脱敏）
 - 只支持 stdio 的客户端用 `devdock mcp --token <token>` 转接（也可设 `DEVDOCK_TOKEN`）
 - 客户端支持 HTTP MCP 时不需要 CLI
 
@@ -72,5 +78,6 @@ config/                  设置、生成的配置、控制服务 token
 www/                     默认站点根目录
 data/mysql、data/redis、data/mongodb   数据库、Redis 与 MongoDB 数据
 data/tasks/              站点队列进程的 pid 记录
+data/api-client/         接口集合、环境、历史与 Cookie（独立于 settings.json）
 logs/                    服务日志、命令审计、站点任务日志（logs/site-tasks）
 ```

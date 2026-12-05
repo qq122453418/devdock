@@ -1,5 +1,5 @@
 import { app, ipcMain, dialog, shell, clipboard, BrowserWindow, Notification } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { getSettings, setPreferences, takeNotice } from './store'
 import { dispatch } from './commands'
 import { buildState } from './services/app-state'
@@ -34,6 +34,18 @@ import {
 import { resolveConfirmation, setConfirmationNotifier } from './services/control-confirm'
 import { controlServerInfo, restartControlServer } from './services/control-server'
 import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
+import {
+  apiState,
+  clearCookies,
+  clearHistory,
+  exportDocsToFile,
+  findCollection,
+  importCurl,
+  importOpenapiAndSave,
+  removeCookie,
+  run as runApi,
+  send as sendApi
+} from './services/api-client'
 import { checkUpdate } from './services/update-check'
 import {
   listCollections as listMongoCollections,
@@ -756,4 +768,114 @@ export function registerIpc(): void {
     if (!value || typeof value !== 'object') throw new Error('参数错误')
     return invoke('config.set', { config: value as AppConfig })
   })
+
+  ipcMain.handle('api:state', () => apiState())
+
+  ipcMain.handle('api:save-collection', async (_event, collection: unknown) =>
+    invoke('api.saveCollection', { collection })
+  )
+
+  ipcMain.handle(
+    'api:save-folder',
+    async (_event, collectionId: unknown, folder: unknown, parentId?: unknown) => {
+      if (typeof collectionId !== 'string') throw new Error('参数错误')
+      return invoke('api.saveFolder', { collectionId, folder, parentId })
+    }
+  )
+
+  ipcMain.handle(
+    'api:save-request',
+    async (_event, collectionId: unknown, request: unknown, folderId?: unknown) => {
+      if (typeof collectionId !== 'string') throw new Error('参数错误')
+      return invoke('api.saveRequest', { collectionId, request, folderId })
+    }
+  )
+
+  ipcMain.handle('api:remove-node', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('api.removeNode', { id })
+  })
+
+  ipcMain.handle(
+    'api:save-environment',
+    async (_event, environment: unknown, globals?: unknown) =>
+      invoke('api.saveEnvironment', { environment, globals })
+  )
+
+  ipcMain.handle('api:remove-environment', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('api.removeEnvironment', { id })
+  })
+
+  ipcMain.handle('api:send', async (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('参数错误')
+    return sendApi(input as never)
+  })
+
+  ipcMain.handle('api:run', async (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('参数错误')
+    return runApi(input as never)
+  })
+
+  ipcMain.handle('api:import-curl', async (_event, text: unknown) => {
+    if (typeof text !== 'string') throw new Error('参数错误')
+    return importCurl(text)
+  })
+
+  ipcMain.handle('api:import-openapi', async (_event, text?: unknown, path?: unknown) => {
+    const source =
+      typeof text === 'string' && text.trim()
+        ? text
+        : typeof path === 'string' && path.trim()
+          ? readFileSync(path, 'utf8')
+          : ''
+    if (!source.trim()) throw new Error('请提供 OpenAPI JSON 文本或文件')
+    return importOpenapiAndSave(source)
+  })
+
+  ipcMain.handle('api:pick-openapi', async () => {
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const result = win
+      ? await dialog.showOpenDialog(win, {
+          title: '选择 OpenAPI / Swagger JSON',
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+          properties: ['openFile']
+        })
+      : await dialog.showOpenDialog({
+          title: '选择 OpenAPI / Swagger JSON',
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+          properties: ['openFile']
+        })
+    return result.canceled ? '' : result.filePaths[0] ?? ''
+  })
+
+  ipcMain.handle('api:docs', async (_event, collectionId: unknown) => {
+    if (typeof collectionId !== 'string') throw new Error('参数错误')
+    return invoke<{ markdown: string }>('api.docs', { collection: collectionId })
+  })
+
+  ipcMain.handle('api:export-docs', async (_event, collectionId: unknown) => {
+    if (typeof collectionId !== 'string') throw new Error('参数错误')
+    const collection = findCollection(collectionId)
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options = {
+      title: '导出接口文档',
+      defaultPath: `${collection.name}.md`,
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    }
+    const result = win
+      ? await dialog.showSaveDialog(win, options)
+      : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return ''
+    return exportDocsToFile(collectionId, result.filePath)
+  })
+
+  ipcMain.handle('api:history-clear', () => clearHistory())
+
+  ipcMain.handle('api:remove-cookie', async (_event, domain: unknown, name: unknown) => {
+    if (typeof domain !== 'string' || typeof name !== 'string') throw new Error('参数错误')
+    return removeCookie(domain, name)
+  })
+
+  ipcMain.handle('api:clear-cookies', () => clearCookies())
 }
