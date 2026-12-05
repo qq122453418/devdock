@@ -1280,7 +1280,7 @@ let mockTimer: ReturnType<typeof setInterval> | null = null
 
 async function refreshMock(): Promise<void> {
   try {
-    mockState.value = await window.api.mockStatus()
+    mockState.value = await window.api.mockStatus(envId.value || undefined)
     mockError.value = ''
   } catch (error) {
     mockError.value = error instanceof Error ? error.message : String(error)
@@ -1981,31 +1981,38 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="mockError" class="hint">{{ mockError }}</p>
           <p v-if="mockState?.running" class="hint">
-            把调用方 baseURL 指向 <code>{{ mockState.url }}</code>（无冲突）或下面对应集合的地址（多集合），请求路径保持不变；环境
+            把调用方 baseURL 指向下面对应原 host 的地址，请求路径保持不变；环境
             {{ mockState.environment ? mockState.environment.name : '未指定' }}。集合修改后下一次请求立即生效。
           </p>
           <p v-else class="hint">
-            启动后把 baseURL 指向 Mock 地址即可，请求路径不用改；端口被占用会直接报错。
+            启动后把 baseURL 指向对应原 host 的地址即可，请求路径不用改；端口被占用会直接报错。
           </p>
           <p class="hint">
             路由 {{ mockState?.routeCount ?? 0 }} 条 / 请求 {{ mockState?.requestCount ?? 0 }} 个；
             <code>__request</code> 用于同名请求切换，<code>__example</code>、<code>__status</code>、<code>__delay</code> 覆盖示例。
           </p>
           <div v-if="mockState?.collections.length" class="mock-collections">
-            <p class="hint">集合与请求地址（baseURL 填集合地址，请求路径保持原样）：</p>
+            <p class="hint">按原 baseUrl 选择对应地址填入调用方；请求路径保持原样：</p>
             <div v-for="item in mockState?.collections ?? []" :key="item.id" class="mock-collection">
-              <div class="mock-collection-row">
+              <div class="mock-collection-head">
                 <span class="mock-collection-name">{{ item.name }}</span>
-                <code>{{ item.baseUrl }}</code>
                 <span class="mock-collection-count">{{ item.requestCount }} 个请求</span>
-                <button class="ghost tiny" @click="copyMockUrl(item.baseUrl)">复制集合</button>
+              </div>
+              <div
+                v-for="target in item.targets"
+                :key="target.host || 'relative'"
+                class="mock-collection-row"
+              >
+                <span class="mock-target-host">{{ target.host || '相对路径' }}</span>
+                <code>{{ target.baseUrl }}</code>
+                <button class="ghost tiny" @click="copyMockUrl(target.baseUrl)">复制</button>
               </div>
             </div>
           </div>
           <div v-if="mockState?.duplicates.length" class="mock-conflicts">
             <p class="hint">同名接口路径不变，默认第一个；切换时加 <code>?__request=请求名</code>。</p>
             <div v-for="(item, index) in mockState?.duplicates ?? []" :key="index" class="mock-duplicate">
-              <div class="mock-duplicate-head">{{ item.method }} {{ item.path }}</div>
+              <div class="mock-duplicate-head">{{ item.method }} {{ item.host ? item.host + item.path : item.path }}</div>
               <div v-for="(request, position) in item.requests" :key="request.id" class="mock-duplicate-row">
                 <span>{{ request.collection }} / {{ request.name }}</span>
                 <code v-if="position > 0">?__request={{ request.name }}</code>
@@ -2014,7 +2021,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-if="mockState?.skipped.length" class="mock-skipped">
-            <p class="hint">以下请求没有填写 URL，未参与 Mock：</p>
+            <p class="hint">以下请求未参与 Mock：</p>
             <div v-for="item in mockState?.skipped ?? []" :key="item.id" class="mock-skipped-row">
               {{ item.collection }} / {{ item.name }}（{{ item.reason }}）
             </div>
@@ -3035,7 +3042,7 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 
-.mock-collection-row {
+.mock-collection-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3043,8 +3050,22 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.mock-collection-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  font-size: 12px;
+}
+
 .mock-collection-name {
   min-width: 90px;
+  color: var(--text);
+}
+
+.mock-target-host {
+  min-width: 140px;
   color: var(--text);
 }
 

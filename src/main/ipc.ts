@@ -937,7 +937,11 @@ export function registerIpc(): void {
 
   ipcMain.handle('api:clear-cookies', () => clearCookies())
 
-  ipcMain.handle('mock:status', () => invoke<MockStatus>('mock.status'))
+  ipcMain.handle('mock:status', async (_event, environment?: unknown) =>
+    invoke<MockStatus>('mock.status', {
+      environment: typeof environment === 'string' ? environment : undefined
+    })
+  )
 
   ipcMain.handle('mock:start', async (_event, input?: unknown) => {
     const params =

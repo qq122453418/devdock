@@ -182,7 +182,8 @@ const api: DevDockApi = {
   apiRemoveCookie: (domain: string, name: string): Promise<ApiState> =>
     ipcRenderer.invoke('api:remove-cookie', domain, name),
   apiClearCookies: (): Promise<ApiState> => ipcRenderer.invoke('api:clear-cookies'),
-  mockStatus: (): Promise<MockStatus> => ipcRenderer.invoke('mock:status'),
+  mockStatus: (environment?: string): Promise<MockStatus> =>
+    ipcRenderer.invoke('mock:status', environment),
   mockStart: (input?: MockStartInput): Promise<MockStatus> =>
     ipcRenderer.invoke('mock:start', input),
   mockStop: (): Promise<MockStatus> => ipcRenderer.invoke('mock:stop'),

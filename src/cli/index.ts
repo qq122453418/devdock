@@ -948,7 +948,9 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
     }
     case 'mock': {
       const action = sub ?? 'status'
-      if (action === 'status') return { command: 'mock.status', params: {} }
+      if (action === 'status') {
+        return { command: 'mock.status', params: { environment: flag(args, 'env') } }
+      }
       if (action === 'logs') {
         return { command: 'mock.logs', params: { lines: numberFlag(args, 'lines') } }
       }
@@ -1141,9 +1143,21 @@ function formatResult(request: Request, data: unknown): string {
       routeCount: number
       requestCount: number
       environment: { name: string } | null
-      collections: Array<{ id: string; name: string; baseUrl: string; requestCount: number }>
+      collections: Array<{
+        id: string
+        name: string
+        baseUrl: string
+        requestCount: number
+        targets: Array<{
+          host: string
+          baseUrl: string
+          scopedBaseUrl: string
+          requestCount: number
+        }>
+      }>
       duplicates: Array<{
         method: string
+        host: string
         path: string
         requests: Array<{ id: string; name: string; collection: string }>
       }>
@@ -1163,10 +1177,14 @@ function formatResult(request: Request, data: unknown): string {
       }`
     ]
     for (const item of status.collections) {
-      lines.push(`集合「${item.name}」 ${item.baseUrl}（${item.requestCount} 个请求）`)
+      lines.push(`集合「${item.name}」（${item.requestCount} 个请求）`)
+      for (const target of item.targets) {
+        lines.push(`  ${target.host || '相对路径'}  ${target.baseUrl}`)
+      }
     }
     for (const item of status.duplicates) {
-      lines.push(`同名接口：${item.method} ${item.path}（路径不变，默认第一个）`)
+      const route = item.host ? `${item.host}${item.path}` : item.path
+      lines.push(`同名接口：${item.method} ${route}（路径不变，默认第一个）`)
       item.requests.forEach((request, index) => {
         lines.push(
           `  ${request.collection} / ${request.name}${
@@ -1261,7 +1279,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   api import-curl "<curl 命令>"
   api import-openapi <openapi.json> [--name 集合名]
   api remove <节点 id> --confirm <节点名>
-  mock status
+  mock status [--env 环境]
   mock start [--port 3211] [--env 环境]
   mock stop | mock logs [--lines 50] | mock clear-logs
   job list | job get <jobId> | job cancel <jobId>

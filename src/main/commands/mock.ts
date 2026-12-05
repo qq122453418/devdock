@@ -11,11 +11,19 @@ import type { CommandDefinition } from './types'
 export const mockCommands: CommandDefinition<any, any>[] = [
   {
     name: 'mock.status',
-    summary: '查看 Mock 服务状态、路由数、冲突与最近命中',
+    summary: '查看 Mock 服务状态、路由数、host 地址、同名接口与最近命中',
     scopes: ['api:read'],
     risk: 'read',
-    inputSchema: { type: 'object', properties: {} },
-    handler: () => mockStatus()
+    inputSchema: {
+      type: 'object',
+      properties: {
+        environment: {
+          type: 'string',
+          description: '未启动时用于预览的环境 id 或名称；启动后固定使用启动时的环境'
+        }
+      }
+    },
+    handler: (input: { environment?: string }) => mockStatus(input.environment)
   },
   {
     name: 'mock.logs',

@@ -803,13 +803,14 @@ export interface MockStartInput {
   environment?: string
 }
 
-export interface MockRequestInfo {
-  id: string
-  name: string
-  method: string
-  path: string
-  /** 集合前缀 + 原路径；调用方只需把 baseURL 指向集合地址 */
-  url: string
+export interface MockTargetInfo {
+  /** 渲染后的 host；空字符串表示相对路径请求 */
+  host: string
+  /** 全局 host 地址，如 http://127.0.0.1:3211/api.a.com */
+  baseUrl: string
+  /** 集合内兜底地址，如 http://127.0.0.1:3211/col_abc/api.a.com */
+  scopedBaseUrl: string
+  requestCount: number
 }
 
 export interface MockSkippedRequest {
@@ -822,10 +823,10 @@ export interface MockSkippedRequest {
 export interface MockCollectionInfo {
   id: string
   name: string
-  /** 集合前缀地址，如 http://127.0.0.1:3211/col_abc */
+  /** 集合根地址，用于相对路径请求 */
   baseUrl: string
   requestCount: number
-  requests: MockRequestInfo[]
+  targets: MockTargetInfo[]
 }
 
 export interface MockDuplicateRequest {
@@ -836,6 +837,7 @@ export interface MockDuplicateRequest {
 
 export interface MockDuplicate {
   method: string
+  host: string
   path: string
   requests: MockDuplicateRequest[]
 }
@@ -976,7 +978,7 @@ export interface DevDockApi {
   apiHistoryClear(): Promise<ApiState>
   apiRemoveCookie(domain: string, name: string): Promise<ApiState>
   apiClearCookies(): Promise<ApiState>
-  mockStatus(): Promise<MockStatus>
+  mockStatus(environment?: string): Promise<MockStatus>
   mockStart(input?: MockStartInput): Promise<MockStatus>
   mockStop(): Promise<MockStatus>
   mockLogs(lines?: number): Promise<MockHit[]>
