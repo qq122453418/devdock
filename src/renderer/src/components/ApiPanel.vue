@@ -1225,6 +1225,9 @@ onBeforeUnmount(() => {
                     value-placeholder="值"
                     add-text="添加字段"
                   />
+                  <p v-if="draft.body.mode === 'form-data'" class="hint">
+                    文件上传：字段名填 __file，值填本地文件的完整路径；其余字段按普通文本发送。
+                  </p>
                   <textarea
                     v-else-if="draft.body.mode !== 'none' && draft.body.mode !== 'binary'"
                     v-model="draft.body.text"
