@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { askConfirm } from './confirm'
 import ApiKeyValueEditor from './ApiKeyValueEditor.vue'
-
-const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
+import CodeEditor from './CodeEditor.vue'
 import type {
   ApiBody,
   ApiCollection,
@@ -84,6 +83,12 @@ const nodeDrop = ref<{
 } | null>(null)
 const assertHelpOpen = ref(false)
 const assertHelpPosition = ref({ left: 0, top: 0 })
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 打开面板后预热 Monaco，避免第一次点脚本页才加载 */
+function prefetchEditors(): void {
+  void import('../monaco/setup').catch(() => undefined)
+}
 
 function showAssertHelp(event: Event): void {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -414,6 +419,7 @@ async function confirmDiscard(): Promise<boolean> {
 }
 
 function setDraft(request: ApiRequest, collectionId: string, folderId: string): void {
+  prefetchEditors()
   draft.value = clone(request)
   draftCollectionId.value = collectionId
   draftFolderId.value = folderId
@@ -1264,9 +1270,11 @@ async function closePanel(): Promise<void> {
 onMounted(async () => {
   await loadState()
   window.addEventListener('keydown', onKeydown)
+  prefetchTimer = setTimeout(prefetchEditors, 250)
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(prefetchTimer)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
