@@ -946,6 +946,27 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
         '用法：devdock api <list|get|send|run|docs|import-curl|import-openapi|remove> [参数]'
       )
     }
+    case 'mock': {
+      const action = sub ?? 'status'
+      if (action === 'status') return { command: 'mock.status', params: {} }
+      if (action === 'logs') {
+        return { command: 'mock.logs', params: { lines: numberFlag(args, 'lines') } }
+      }
+      if (action === 'start') {
+        return {
+          command: 'mock.start',
+          params: {
+            port: numberFlag(args, 'port'),
+            environment: flag(args, 'env')
+          }
+        }
+      }
+      if (action === 'stop') return { command: 'mock.stop', params: {} }
+      if (action === 'clear-logs') return { command: 'mock.clearLogs', params: {} }
+      throw new Error(
+        '用法：devdock mock <status|start|stop|logs|clear-logs> [--port 3211] [--env 环境] [--lines 50]'
+      )
+    }
     default:
       throw new Error(`未知命令：${group ?? ''}；运行 devdock --help 查看用法`)
   }
@@ -1107,6 +1128,70 @@ function formatResult(request: Request, data: unknown): string {
     const result = data as { markdown: string; savedTo?: string }
     return result.savedTo ? `已写入 ${result.savedTo}\n\n${result.markdown}` : result.markdown
   }
+  if (
+    request.command === 'mock.status' ||
+    request.command === 'mock.start' ||
+    request.command === 'mock.stop' ||
+    request.command === 'mock.clearLogs'
+  ) {
+    const status = data as {
+      running: boolean
+      port: number
+      url: string
+      routeCount: number
+      environment: { name: string } | null
+      conflicts: Array<{ method: string; path: string; first: string; skipped: string }>
+      hits: Array<{
+        at: number
+        method: string
+        path: string
+        status: number
+        durationMs: number
+        request?: string
+      }>
+    }
+    const lines = [
+      status.running ? `Mock 运行中  ${status.url}` : `Mock 未运行（端口 ${status.port}）`,
+      `路由 ${status.routeCount} 条${status.environment ? ` · 环境 ${status.environment.name}` : ''}`
+    ]
+    for (const item of status.conflicts) {
+      lines.push(
+        `路由重复：${item.method} ${item.path} 先注册「${item.first}」，忽略「${item.skipped}」`
+      )
+    }
+    if (status.running && status.hits.length) {
+      lines.push('最近命中：')
+      for (const hit of status.hits.slice(0, 10)) {
+        const time = new Date(hit.at).toLocaleTimeString('zh-CN', { hour12: false })
+        lines.push(
+          `${time}  ${hit.method} ${hit.path}  ${hit.status}  ${hit.durationMs}ms${
+            hit.request ? `  ${hit.request}` : ''
+          }`
+        )
+      }
+    }
+    return lines.join('\n')
+  }
+  if (request.command === 'mock.logs') {
+    const hits = data as Array<{
+      at: number
+      method: string
+      path: string
+      status: number
+      durationMs: number
+      request?: string
+      note?: string
+    }>
+    if (!hits.length) return '还没有命中记录'
+    return hits
+      .map((hit) => {
+        const time = new Date(hit.at).toLocaleTimeString('zh-CN', { hour12: false })
+        return `${time}  ${hit.method} ${hit.path}  ${hit.status}  ${hit.durationMs}ms${
+          hit.request ? `  ${hit.request}` : ''
+        }${hit.note ? `  ${hit.note}` : ''}`
+      })
+      .join('\n')
+  }
   if (request.command === 'db.list') {
     const databases = (data as { databases: string[] }).databases
     return databases.length ? databases.join('\n') : '没有数据库'
@@ -1160,6 +1245,9 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   api import-curl "<curl 命令>"
   api import-openapi <openapi.json> [--name 集合名]
   api remove <节点 id> --confirm <节点名>
+  mock status
+  mock start [--port 3211] [--env 环境]
+  mock stop | mock logs [--lines 50] | mock clear-logs
   job list | job get <jobId> | job cancel <jobId>
   config get | config set --config @配置.json
   env status | env install-composer | env uninstall-composer

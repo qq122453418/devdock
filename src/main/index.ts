@@ -4,6 +4,7 @@ import { homeDir, initDirs } from './paths'
 import { registerIpc } from './ipc'
 import { registerAllCommands } from './commands'
 import { startControlServer, stopControlServer } from './services/control-server'
+import { stopMockServer } from './services/mock-server'
 import { cancelAllJobs } from './services/jobs'
 import { manager } from './services/process-manager'
 import { ensurePhpPorts } from './services/php-ports'
@@ -231,6 +232,7 @@ if (!app.requestSingleInstanceLock()) {
     // 先记下当前仍在运行的版本，再回收进程；退出时的 stopAll 不覆盖这份记录
     setLastRunning(manager.runningVersions())
     stopControlServer()
+    stopMockServer()
     cancelAllJobs()
     stopAllSyncs()
     stopScheduler()

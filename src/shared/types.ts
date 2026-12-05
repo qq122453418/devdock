@@ -797,6 +797,44 @@ export interface ApiState {
   cookies: ApiCookie[]
 }
 
+export interface MockStartInput {
+  port?: number
+  /** 环境 id 或名称；用于渲染示例中的 {{var}} */
+  environment?: string
+}
+
+export interface MockConflict {
+  method: string
+  path: string
+  /** 先注册、实际生效的请求 */
+  first: string
+  /** 后被忽略的请求 */
+  skipped: string
+}
+
+export interface MockHit {
+  at: number
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  request?: string
+  collection?: string
+  note?: string
+}
+
+export interface MockStatus {
+  running: boolean
+  port: number
+  url: string
+  environment: { id: string; name: string } | null
+  routeCount: number
+  conflicts: MockConflict[]
+  startedAt?: number
+  /** 最近 50 条命中，完整日志用 mock.logs */
+  hits: MockHit[]
+}
+
 export interface ApiRequestDraft {
   request: ApiRequest
   warnings: string[]
@@ -904,6 +942,11 @@ export interface DevDockApi {
   apiHistoryClear(): Promise<ApiState>
   apiRemoveCookie(domain: string, name: string): Promise<ApiState>
   apiClearCookies(): Promise<ApiState>
+  mockStatus(): Promise<MockStatus>
+  mockStart(input?: MockStartInput): Promise<MockStatus>
+  mockStop(): Promise<MockStatus>
+  mockLogs(lines?: number): Promise<MockHit[]>
+  mockClearLogs(): Promise<MockStatus>
   preferences(): Promise<PreferencesState>
   updatePreferences(patch: Partial<AppPreferences>): Promise<PreferencesState>
   globalCommands(): Promise<GlobalCommandsState>

@@ -14,7 +14,8 @@ import type {
   ApiRequest,
   ApiRunResult,
   ApiSendResult,
-  ApiState
+  ApiState,
+  MockStatus
 } from '../../../shared/types'
 
 const emit = defineEmits<{
@@ -1266,17 +1267,107 @@ async function closePanel(): Promise<void> {
     })
     if (!ok) return
   }
+  closeMock()
   emit('close')
+}
+
+const mockOpen = ref(false)
+const mockPort = ref(3211)
+const mockState = ref<MockStatus | null>(null)
+const mockBusy = ref(false)
+const mockError = ref('')
+let mockTimer: ReturnType<typeof setInterval> | null = null
+
+async function refreshMock(): Promise<void> {
+  try {
+    mockState.value = await window.api.mockStatus()
+    mockError.value = ''
+  } catch (error) {
+    mockError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+function stopMockTimer(): void {
+  if (mockTimer) {
+    clearInterval(mockTimer)
+    mockTimer = null
+  }
+}
+
+function startMockTimer(): void {
+  stopMockTimer()
+  mockTimer = setInterval(() => {
+    void refreshMock()
+  }, 1500)
+}
+
+async function openMock(): Promise<void> {
+  mockOpen.value = true
+  mockError.value = ''
+  await refreshMock()
+  const current = mockState.value
+  if (current?.running) mockPort.value = current.port
+  startMockTimer()}
+
+function closeMock(): void {
+  mockOpen.value = false
+  mockError.value = ''
+  stopMockTimer()
+}
+
+async function startMocking(): Promise<void> {
+  if (mockBusy.value) return
+  mockBusy.value = true
+  mockError.value = ''
+  try {
+    const status = await window.api.mockStart({
+      port: Number(mockPort.value) || 3211,
+      environment: envId.value || undefined
+    })
+    mockState.value = status
+    emit('toast', `Mock 已启动：${status.url}`, 'ok')
+  } catch (error) {
+    mockError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    mockBusy.value = false
+  }
+}
+
+async function stopMocking(): Promise<void> {
+  if (mockBusy.value) return
+  mockBusy.value = true
+  try {
+    mockState.value = await window.api.mockStop()
+    emit('toast', 'Mock 已停止', 'ok')
+  } catch (error) {
+    mockError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    mockBusy.value = false
+  }
+}
+
+async function clearMockLogs(): Promise<void> {
+  try {
+    mockState.value = await window.api.mockClearLogs()
+  } catch (error) {
+    mockError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+function hitTime(at: number): string {
+  return new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
 }
 
 onMounted(async () => {
   await loadState()
+  void refreshMock()
   window.addEventListener('keydown', onKeydown)
   prefetchTimer = setTimeout(prefetchEditors, 250)
 })
 
 onBeforeUnmount(() => {
   clearTimeout(prefetchTimer)
+  stopMockTimer()
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -1301,6 +1392,9 @@ onBeforeUnmount(() => {
           </label>
           <button class="ghost" @click="openEnv">环境变量</button>
           <button class="ghost" @click="cookieOpen = true">Cookie</button>
+          <button class="ghost" @click="openMock">
+            Mock{{ mockState?.running ? ' · 运行中' : '' }}
+          </button>
           <button class="ghost" @click="importOpen = true">导入</button>
           <button class="ghost" @click="closePanel">关闭</button>
         </div>
@@ -1853,6 +1947,70 @@ onBeforeUnmount(() => {
             <button class="danger" :disabled="!(state?.cookies.length)" @click="clearCookies">清空全部</button>
             <span class="grow" />
             <button class="ghost" @click="cookieOpen = false">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mock -->
+      <div v-if="mockOpen" class="modal-mask">
+        <div class="dialog wide">
+          <h3>Mock 服务</h3>
+          <div class="mock-bar">
+            <label class="field mock-port">
+              <span>端口</span>
+              <input v-model.number="mockPort" type="number" min="1" max="65535" :disabled="mockState?.running" />
+            </label>
+            <span class="mock-state" :class="{ on: mockState?.running }">
+              {{ mockState?.running ? '运行中' : '未运行' }}
+            </span>
+            <span class="grow" />
+            <button class="ghost" @click="refreshMock">刷新</button>
+            <button v-if="mockState?.running" class="danger" :disabled="mockBusy" @click="stopMocking">
+              停止
+            </button>
+            <button v-else class="primary" :disabled="mockBusy" @click="startMocking">启动</button>
+          </div>
+          <p v-if="mockError" class="hint">{{ mockError }}</p>
+          <p v-if="mockState?.running" class="hint">
+            调用方把 baseURL 指向 <code>{{ mockState.url }}</code>；环境
+            {{ mockState.environment ? mockState.environment.name : '未指定' }}。集合修改后下一次请求立即生效。
+          </p>
+          <p v-else class="hint">
+            启动后按集合里请求的 method + path 匹配，返回第一个示例响应；端口被占用会直接报错。
+          </p>
+          <p class="hint">
+            可路由 {{ mockState?.routeCount ?? 0 }} 条；查询参数 <code>__example</code>、<code>__status</code>、<code>__delay</code> 可临时覆盖示例。
+          </p>
+          <div v-if="mockState?.conflicts.length" class="mock-conflicts">
+            <p class="hint">以下路由重复，先注册的生效：</p>
+            <ul>
+              <li v-for="(item, index) in mockState?.conflicts ?? []" :key="index">
+                {{ item.method }} {{ item.path }}：{{ item.first }}（忽略 {{ item.skipped }}）
+              </li>
+            </ul>
+          </div>
+          <div class="mock-log-head">
+            <span>最近命中</span>
+            <button class="ghost tiny" :disabled="!(mockState?.hits.length)" @click="clearMockLogs">清空</button>
+          </div>
+          <table v-if="mockState?.hits.length" class="data-table mock-table">
+            <thead>
+              <tr><th>时间</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th><th>命中</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(hit, index) in mockState?.hits ?? []" :key="index">
+                <td>{{ hitTime(hit.at) }}</td>
+                <td>{{ hit.method }}</td>
+                <td class="clip">{{ hit.path }}</td>
+                <td>{{ hit.status }}</td>
+                <td>{{ hit.durationMs }}ms</td>
+                <td>{{ hit.request || hit.note || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-else class="empty">还没有请求命中</div>
+          <div class="dialog-foot">
+            <button class="ghost" @click="closeMock">关闭</button>
           </div>
         </div>
       </div>
@@ -2784,6 +2942,67 @@ onBeforeUnmount(() => {
 .env-item.active {
   border-color: var(--accent-dim);
   color: var(--accent);
+}
+
+.mock-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.mock-port {
+  width: 110px;
+}
+
+.mock-port input {
+  height: 31px;
+}
+
+.mock-state {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-state.on {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.mock-conflicts {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.mock-conflicts ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-table td.clip {
+  max-width: 180px;
+}
+
+.dialog code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
 }
 
 @media (max-width: 900px) {

@@ -23,6 +23,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - 开发同步：BrowserSync 监听站点目录自动刷新，可配置端口、访问路径与局域网
 - 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
 - 接口调试：集合 / 目录 / 请求三级管理，支持拖动排序、跨目录移动与一键克隆；环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；脚本与请求体使用 Monaco 编辑器，带语法高亮、错误提示与 DevDock 脚本 API 补全；请求说明与示例可直接渲染成接口文档并导出 Markdown
+- 接口 Mock：基于集合里请求的示例响应起本地 Mock 服务，调用方把 `baseURL` 指向 Mock 端口即可联调；支持 `{id}` / `:id` 路径参数、`__status` / `__delay` / `__example` 覆盖、CORS 与命中日志，CLI / MCP 可启停
 - 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf / mongod.conf，手改内容保留
 - 全局命令：把 `php` / `mysql` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键安装 / 升级 / 卸载，优先跟随终端 PATH 中的 PHP
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管

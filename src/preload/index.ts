@@ -23,6 +23,9 @@ import type {
   DevDockApi,
   DownloadProgress,
   GlobalCommandKind,
+  MockHit,
+  MockStartInput,
+  MockStatus,
   MysqlConfig,
   OpenTarget,
   PhpConfig,
@@ -179,6 +182,12 @@ const api: DevDockApi = {
   apiRemoveCookie: (domain: string, name: string): Promise<ApiState> =>
     ipcRenderer.invoke('api:remove-cookie', domain, name),
   apiClearCookies: (): Promise<ApiState> => ipcRenderer.invoke('api:clear-cookies'),
+  mockStatus: (): Promise<MockStatus> => ipcRenderer.invoke('mock:status'),
+  mockStart: (input?: MockStartInput): Promise<MockStatus> =>
+    ipcRenderer.invoke('mock:start', input),
+  mockStop: (): Promise<MockStatus> => ipcRenderer.invoke('mock:stop'),
+  mockLogs: (lines?: number): Promise<MockHit[]> => ipcRenderer.invoke('mock:logs', lines),
+  mockClearLogs: (): Promise<MockStatus> => ipcRenderer.invoke('mock:clear-logs'),
   preferences: () => ipcRenderer.invoke('app:preferences'),
   updatePreferences: (patch: Partial<AppPreferences>) => ipcRenderer.invoke('app:update-preferences', patch),
   globalCommands: () => ipcRenderer.invoke('env:commands'),

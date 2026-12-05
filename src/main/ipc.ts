@@ -72,6 +72,9 @@ import type {
   DownloadProgress,
   OpenTarget,
   PreferencesState,
+  MockHit,
+  MockStartInput,
+  MockStatus,
   ServiceKind,
   SiteInput,
   SiteTaskInput
@@ -933,4 +936,22 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle('api:clear-cookies', () => clearCookies())
+
+  ipcMain.handle('mock:status', () => invoke<MockStatus>('mock.status'))
+
+  ipcMain.handle('mock:start', async (_event, input?: unknown) => {
+    const params =
+      input && typeof input === 'object' ? (input as Record<string, unknown>) : undefined
+    return invoke<MockStatus>('mock.start', params)
+  })
+
+  ipcMain.handle('mock:stop', () => invoke<MockStatus>('mock.stop'))
+
+  ipcMain.handle('mock:logs', async (_event, lines?: unknown) =>
+    invoke<MockHit[]>('mock.logs', {
+      lines: typeof lines === 'number' ? lines : undefined
+    })
+  )
+
+  ipcMain.handle('mock:clear-logs', () => invoke<MockStatus>('mock.clearLogs'))
 }

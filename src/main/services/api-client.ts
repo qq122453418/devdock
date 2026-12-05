@@ -389,6 +389,22 @@ export function apiState(): ApiState {
   }
 }
 
+export interface ApiMockSources {
+  collections: ApiCollection[]
+  environments: ApiEnvironment[]
+  globals: ApiKeyValue[]
+}
+
+/** Mock 服务只需要集合与环境，不读取历史与 Cookie */
+export function loadMockSources(): ApiMockSources {
+  const env = loadEnvironmentFile()
+  return {
+    collections: loadCollections(),
+    environments: env.environments,
+    globals: env.globals
+  }
+}
+
 /** 命令读到的 secret 是 ***；回写时保留已有值，避免把密钥覆盖成 *** */
 function mergeKeyValues(incoming: ApiKeyValue[], existing?: ApiKeyValue[]): ApiKeyValue[] {
   if (!existing?.length) return incoming
