@@ -471,32 +471,58 @@ function findFolderNode(nodes: ApiNode[], id: string): ApiFolder | null {
   return null
 }
 
-/** 重排同一集合、同一父级下的目录 / 请求；跨目录移动不在此接口范围内 */
-export function reorderNodes(
-  collectionId: string,
-  parentId: string,
-  ids: string[]
+function findNodeById(nodes: ApiNode[], id: string): ApiNode | null {
+  for (const node of nodes) {
+    if (nodeIdentifier(node) === id) return node
+    if (node.type === 'folder') {
+      const found = findNodeById(node.folder.children, id)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+function detachNode(nodes: ApiNode[], id: string): ApiNode | null {
+  const index = nodes.findIndex((node) => nodeIdentifier(node) === id)
+  if (index >= 0) return nodes.splice(index, 1)[0]
+  for (const node of nodes) {
+    if (node.type !== 'folder') continue
+    const found = detachNode(node.folder.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+/** 把目录 / 请求移动到目标集合的目标目录；targetIndex 省略时追加到末尾 */
+export function moveNode(
+  sourceCollectionId: string,
+  nodeId: string,
+  targetCollectionId: string,
+  targetParentId: string,
+  targetIndex?: number
 ): ApiState {
   const list = loadCollections()
-  const collection = list.find((item) => item.id === collectionId)
-  if (!collection) throw new Error('集合不存在')
-  const folder = parentId ? findFolderNode(collection.children, parentId) : null
-  if (parentId && !folder) throw new Error('目录不存在')
-  const children = folder ? folder.children : collection.children
-  const byId = new Map(children.map((node) => [nodeIdentifier(node), node]))
-  const next: ApiNode[] = []
-  for (const id of ids) {
-    const node = byId.get(id)
-    if (!node) continue
-    next.push(node)
-    byId.delete(id)
+  const source = list.find((item) => item.id === sourceCollectionId)
+  const target = list.find((item) => item.id === targetCollectionId)
+  if (!source) throw new Error('源集合不存在')
+  if (!target) throw new Error('目标集合不存在')
+  const node = findNodeById(source.children, nodeId)
+  if (!node) throw new Error('节点不存在')
+  const targetFolder = targetParentId ? findFolderNode(target.children, targetParentId) : null
+  if (targetParentId && !targetFolder) throw new Error('目标目录不存在')
+  if (node.type === 'folder' && targetParentId && containsFolder(node.folder, targetParentId)) {
+    throw new Error('不能把目录移动到自身或子目录中')
   }
-  for (const node of children) {
-    if (byId.has(nodeIdentifier(node))) next.push(node)
-  }
-  if (folder) folder.children = next
-  else collection.children = next
-  collection.updatedAt = Date.now()
+  const detached = detachNode(source.children, nodeId)
+  if (!detached) throw new Error('节点不存在')
+  const children = targetFolder ? targetFolder.children : target.children
+  const index =
+    targetIndex === undefined
+      ? children.length
+      : Math.max(0, Math.min(targetIndex, children.length))
+  children.splice(index, 0, detached)
+  source.updatedAt = Date.now()
+  if (target !== source) target.updatedAt = Date.now()
   saveCollections(list)
   return apiState()
 }

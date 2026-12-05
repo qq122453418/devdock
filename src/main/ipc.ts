@@ -42,9 +42,9 @@ import {
   findCollection,
   importCurl,
   importOpenapiAndSave,
+  moveNode,
   removeCookie,
   reorderCollections,
-  reorderNodes,
   run as runApi,
   send as sendApi
 } from './services/api-client'
@@ -785,17 +785,31 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(
-    'api:reorder-nodes',
-    async (_event, collectionId: unknown, parentId: unknown, ids: unknown) => {
+    'api:move-node',
+    async (
+      _event,
+      sourceCollectionId: unknown,
+      nodeId: unknown,
+      targetCollectionId: unknown,
+      targetParentId: unknown,
+      targetIndex?: unknown
+    ) => {
       if (
-        typeof collectionId !== 'string' ||
-        typeof parentId !== 'string' ||
-        !Array.isArray(ids) ||
-        ids.some((item) => typeof item !== 'string')
+        typeof sourceCollectionId !== 'string' ||
+        typeof nodeId !== 'string' ||
+        typeof targetCollectionId !== 'string' ||
+        typeof targetParentId !== 'string' ||
+        (targetIndex !== undefined && typeof targetIndex !== 'number')
       ) {
         throw new Error('参数错误')
       }
-      return reorderNodes(collectionId, parentId, ids as string[])
+      return moveNode(
+        sourceCollectionId,
+        nodeId,
+        targetCollectionId,
+        targetParentId,
+        targetIndex as number | undefined
+      )
     }
   )
 

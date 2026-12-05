@@ -78,7 +78,7 @@ const nodeDrop = ref<{
   id: string
   collectionId: string
   parentId: string
-  after: boolean
+  mode: 'before' | 'after' | 'inside'
 } | null>(null)
 const docs = ref('')
 const docsLoading = ref(false)
@@ -650,6 +650,22 @@ async function submitCreate(): Promise<void> {
   }
 }
 
+function findNodeById(nodes: ApiNode[], id: string): ApiNode | null {
+  for (const node of nodes) {
+    if ((node.type === 'folder' ? node.folder.id : node.request.id) === id) return node
+    if (node.type === 'folder') {
+      const found = findNodeById(node.folder.children, id)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+function folderContains(folder: ApiFolder, id: string): boolean {
+  if (folder.id === id) return true
+  return folder.children.some((node) => node.type === 'folder' && folderContains(node.folder, id))
+}
+
 function findFolderByName(nodes: ApiNode[], name: string): ApiFolder | null {
   for (const node of nodes) {
     if (node.type !== 'folder') continue
@@ -920,6 +936,18 @@ function onRowDragStart(row: TreeRow, event: DragEvent): void {
   }
 }
 
+function canMoveInto(
+  drag: { id: string; collectionId: string },
+  targetCollectionId: string,
+  targetParentId: string
+): boolean {
+  if (!targetParentId) return true
+  const source = state.value?.collections.find((item) => item.id === drag.collectionId)
+  const node = findNodeById(source?.children ?? [], drag.id)
+  if (!node || node.type !== 'folder') return true
+  return !folderContains(node.folder, targetParentId)
+}
+
 function onRowDragOver(row: TreeRow, event: DragEvent): void {
   if (draggingCollection.value) {
     if (row.kind !== 'collection' || row.id === draggingCollection.value) return
@@ -930,22 +958,37 @@ function onRowDragOver(row: TreeRow, event: DragEvent): void {
     return
   }
   const drag = draggingNode.value
-  if (!drag || row.kind === 'collection') return
-  if (
-    row.id === drag.id ||
-    row.collectionId !== drag.collectionId ||
-    row.parentFolderId !== drag.parentId
-  ) {
+  if (!drag) return
+  if (row.kind === 'collection') {
+    if (!canMoveInto(drag, row.collectionId, '')) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    nodeDrop.value = {
+      id: row.id,
+      collectionId: row.collectionId,
+      parentId: '',
+      mode: 'inside'
+    }
     return
   }
+  if (row.id === drag.id) return
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const ratio = (event.clientY - rect.top) / Math.max(1, rect.height)
+  const mode: 'before' | 'after' | 'inside' =
+    row.kind === 'folder' && ratio > 0.25 && ratio < 0.75
+      ? 'inside'
+      : ratio < 0.5
+        ? 'before'
+        : 'after'
+  const parentId = mode === 'inside' ? row.id : row.parentFolderId
+  if (!canMoveInto(drag, row.collectionId, parentId)) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   nodeDrop.value = {
     id: row.id,
-    collectionId: drag.collectionId,
-    parentId: drag.parentId,
-    after: event.clientY > rect.top + rect.height / 2
+    collectionId: row.collectionId,
+    parentId,
+    mode
   }
 }
 
@@ -983,28 +1026,34 @@ async function onRowDrop(row: TreeRow, event: DragEvent): Promise<void> {
     return
   }
   const drag = draggingNode.value
-  const after = nodeDrop.value?.id === row.id ? nodeDrop.value.after : false
-  if (
-    !drag ||
-    row.kind === 'collection' ||
-    row.id === drag.id ||
-    row.collectionId !== drag.collectionId ||
-    row.parentFolderId !== drag.parentId
-  ) {
+  const drop = nodeDrop.value
+  if (!drag || !drop || drop.id !== row.id) {
     resetNodeDrag()
     return
   }
   event.preventDefault()
+  const { collectionId, parentId, mode } = drop
   resetNodeDrag()
-  const ids = nodeIdsOf(drag.collectionId, drag.parentId)
-  const from = ids.indexOf(drag.id)
-  if (from < 0 || !ids.includes(row.id)) return
-  ids.splice(from, 1)
-  const insertAt = ids.indexOf(row.id) + (after ? 1 : 0)
-  ids.splice(insertAt, 0, drag.id)
+  const ids = nodeIdsOf(collectionId, parentId).filter((id) => id !== drag.id)
+  let targetIndex: number
+  if (mode === 'inside') {
+    targetIndex = ids.length
+  } else {
+    const at = ids.indexOf(row.id)
+    if (at < 0) return
+    targetIndex = at + (mode === 'after' ? 1 : 0)
+  }
   try {
-    state.value = await window.api.apiReorderNodes(drag.collectionId, drag.parentId, ids)
-    emit('toast', '顺序已保存', 'ok')
+    state.value = await window.api.apiMoveNode(
+      drag.collectionId,
+      drag.id,
+      collectionId,
+      parentId,
+      targetIndex
+    )
+    expanded.value[collectionId] = true
+    if (parentId) expanded.value[parentId] = true
+    emit('toast', mode === 'inside' ? '已移动到目标目录' : '已移动', 'ok')
   } catch (err) {
     emit('toast', humanize(err), 'err')
   }
@@ -1250,10 +1299,11 @@ onBeforeUnmount(() => {
                 dragging: draggingCollection === row.id || draggingNode?.id === row.id,
                 'drop-before':
                   (collectionDrop?.id === row.id && !collectionDrop.after) ||
-                  (nodeDrop?.id === row.id && !nodeDrop.after),
+                  (nodeDrop?.id === row.id && nodeDrop.mode === 'before'),
                 'drop-after':
                   (collectionDrop?.id === row.id && collectionDrop.after) ||
-                  (nodeDrop?.id === row.id && nodeDrop.after)
+                  (nodeDrop?.id === row.id && nodeDrop.mode === 'after'),
+                'drop-inside': nodeDrop?.id === row.id && nodeDrop.mode === 'inside'
               }"
               :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
               draggable="true"
@@ -1920,6 +1970,11 @@ onBeforeUnmount(() => {
 
 .tree-row.drop-after {
   box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tree-row.drop-inside {
+  background: rgba(61, 220, 151, 0.16);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .caret {
