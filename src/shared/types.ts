@@ -808,7 +808,7 @@ export interface MockRequestInfo {
   name: string
   method: string
   path: string
-  /** 请求级地址，直接命中该请求 */
+  /** 集合前缀 + 原路径；调用方只需把 baseURL 指向集合地址 */
   url: string
 }
 
@@ -832,8 +832,6 @@ export interface MockDuplicateRequest {
   id: string
   name: string
   collection: string
-  /** 请求级地址，直接命中该请求 */
-  url: string
 }
 
 export interface MockDuplicate {

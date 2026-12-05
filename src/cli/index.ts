@@ -1145,7 +1145,7 @@ function formatResult(request: Request, data: unknown): string {
       duplicates: Array<{
         method: string
         path: string
-        requests: Array<{ id: string; name: string; collection: string; url: string }>
+        requests: Array<{ id: string; name: string; collection: string }>
       }>
       hits: Array<{
         at: number
@@ -1166,10 +1166,14 @@ function formatResult(request: Request, data: unknown): string {
       lines.push(`集合「${item.name}」 ${item.baseUrl}（${item.requestCount} 个请求）`)
     }
     for (const item of status.duplicates) {
-      lines.push(`同名接口：${item.method} ${item.path}`)
-      for (const request of item.requests) {
-        lines.push(`  ${request.collection} / ${request.name}  ${request.url}`)
-      }
+      lines.push(`同名接口：${item.method} ${item.path}（路径不变，默认第一个）`)
+      item.requests.forEach((request, index) => {
+        lines.push(
+          `  ${request.collection} / ${request.name}${
+            index === 0 ? '（默认）' : `  ?__request=${request.name}`
+          }`
+        )
+      })
     }
     if (status.running && status.hits.length) {
       lines.push('最近命中：')

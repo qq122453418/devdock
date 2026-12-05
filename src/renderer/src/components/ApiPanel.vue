@@ -1981,18 +1981,18 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="mockError" class="hint">{{ mockError }}</p>
           <p v-if="mockState?.running" class="hint">
-            调用方把 baseURL 指向 <code>{{ mockState.url }}</code> 或下面对应集合的地址；环境
+            把调用方 baseURL 指向 <code>{{ mockState.url }}</code>（无冲突）或下面对应集合的地址（多集合），请求路径保持不变；环境
             {{ mockState.environment ? mockState.environment.name : '未指定' }}。集合修改后下一次请求立即生效。
           </p>
           <p v-else class="hint">
-            启动后按集合里请求的 method + path 匹配，返回第一个示例响应；端口被占用会直接报错。
+            启动后把 baseURL 指向 Mock 地址即可，请求路径不用改；端口被占用会直接报错。
           </p>
           <p class="hint">
-            路由 {{ mockState?.routeCount ?? 0 }} 条 / 请求 {{ mockState?.requestCount ?? 0 }} 个；查询参数
-            <code>__request</code>、<code>__example</code>、<code>__status</code>、<code>__delay</code> 可临时覆盖。
+            路由 {{ mockState?.routeCount ?? 0 }} 条 / 请求 {{ mockState?.requestCount ?? 0 }} 个；
+            <code>__request</code> 用于同名请求切换，<code>__example</code>、<code>__status</code>、<code>__delay</code> 覆盖示例。
           </p>
           <div v-if="mockState?.collections.length" class="mock-collections">
-            <p class="hint">集合与请求地址（点「复制」直接使用）：</p>
+            <p class="hint">集合与请求地址（baseURL 填集合地址，请求路径保持原样）：</p>
             <div v-for="item in mockState?.collections ?? []" :key="item.id" class="mock-collection">
               <div class="mock-collection-row">
                 <span class="mock-collection-name">{{ item.name }}</span>
@@ -2007,6 +2007,17 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          <div v-if="mockState?.duplicates.length" class="mock-conflicts">
+            <p class="hint">同名接口路径不变，默认第一个；切换时加 <code>?__request=请求名</code>。</p>
+            <div v-for="(item, index) in mockState?.duplicates ?? []" :key="index" class="mock-duplicate">
+              <div class="mock-duplicate-head">{{ item.method }} {{ item.path }}</div>
+              <div v-for="(request, position) in item.requests" :key="request.id" class="mock-duplicate-row">
+                <span>{{ request.collection }} / {{ request.name }}</span>
+                <code v-if="position > 0">?__request={{ request.name }}</code>
+                <span v-else>默认</span>
+              </div>
+            </div>
+          </div>
           <div v-if="mockState?.skipped.length" class="mock-skipped">
             <p class="hint">以下请求没有填写 URL，未参与 Mock：</p>
             <div v-for="item in mockState?.skipped ?? []" :key="item.id" class="mock-skipped-row">
@@ -2014,12 +2025,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-if="mockState?.duplicates.length" class="mock-conflicts">
-            <p class="hint">同名接口：默认使用第一个，可用请求级地址或 <code>__request</code> 指定。</p>
+            <p class="hint">同名接口路径不变，默认第一个；切换时加 <code>?__request=请求名</code>。</p>
             <div v-for="(item, index) in mockState?.duplicates ?? []" :key="index" class="mock-duplicate">
               <div class="mock-duplicate-head">{{ item.method }} {{ item.path }}</div>
-              <div v-for="request in item.requests" :key="request.id" class="mock-duplicate-row">
+              <div v-for="(request, position) in item.requests" :key="request.id" class="mock-duplicate-row">
                 <span>{{ request.collection }} / {{ request.name }}</span>
-                <code>{{ request.url }}</code>
+                <code v-if="position > 0">?__request={{ request.name }}</code>
+                <span v-else>默认</span>
               </div>
             </div>
           </div>

@@ -28,7 +28,6 @@ interface MockCandidate {
 interface MockIndex {
   all: MockCandidate[]
   byCollection: Map<string, MockCandidate[]>
-  byRequest: Map<string, MockCandidate>
   collectionIds: Set<string>
   collections: Array<{
     id: string
@@ -141,7 +140,6 @@ function compilePath(path: string): RegExp {
 function buildIndex(sources: ApiMockSources): MockIndex {
   const all: MockCandidate[] = []
   const byCollection = new Map<string, MockCandidate[]>()
-  const byRequest = new Map<string, MockCandidate>()
   const collectionIds = new Set<string>()
   const collections: MockIndex['collections'] = []
   const skipped: MockIndex['skipped'] = []
@@ -183,7 +181,6 @@ function buildIndex(sources: ApiMockSources): MockIndex {
         const list = byCollection.get(collection.id) ?? []
         list.push(candidate)
         byCollection.set(collection.id, list)
-        byRequest.set(keyOf(collection.id, request.id), candidate)
       }
     }
     visit(collection.children)
@@ -218,7 +215,6 @@ function buildIndex(sources: ApiMockSources): MockIndex {
   return {
     all,
     byCollection,
-    byRequest,
     collectionIds,
     collections,
     skipped,
@@ -246,8 +242,8 @@ function pickCandidate(
 }
 
 /**
- * 路由优先级：/<集合ID>/<请求ID>/原路径 > /<集合ID>/原路径 > 原路径。
- * 第一段是集合 ID 时只在该集合内匹配，避免前缀与原路径互相误命中。
+ * 路由优先级：/<集合ID>/原路径 > 原路径。
+ * 请求路径始终与真实接口一致；第一段是集合 ID 时只在该集合内匹配。
  */
 function resolveCandidate(
   index: MockIndex,
@@ -259,13 +255,6 @@ function resolveCandidate(
   const first = segments[0]
 
   if (first && index.collectionIds.has(first)) {
-    if (segments.length >= 2) {
-      const direct = index.byRequest.get(keyOf(first, segments[1]))
-      if (direct) {
-        const rest = restPath(segments, 2)
-        return direct.method === method && direct.regex.test(rest) ? direct : undefined
-      }
-    }
     const rest = restPath(segments, 1)
     const list = (index.byCollection.get(first) ?? []).filter(
       (item) => item.method === method && item.regex.test(rest)
@@ -370,7 +359,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     res.end(
       JSON.stringify({
         error: 'NOT_FOUND',
-        message: '没有匹配的 Mock 路由；同名接口可用 /<集合ID>/ 或 /<集合ID>/<请求ID>/ 前缀指定',
+        message: '没有匹配的 Mock 路由；多集合同名接口可把 baseURL 指向 /<集合ID>/，请求路径保持不变',
         method,
         path
       })
@@ -505,7 +494,7 @@ export function mockStatus(): MockStatus {
       baseUrl: `${base}/${item.id}`,
       requests: item.requests.map((request) => ({
         ...request,
-        url: `${base}/${item.id}/${request.id}${request.path}`
+        url: `${base}/${item.id}${request.path}`
       }))
     })),
     skipped: index.skipped,
@@ -515,8 +504,7 @@ export function mockStatus(): MockStatus {
       requests: item.requests.map((request) => ({
         id: request.id,
         name: request.name,
-        collection: request.collection,
-        url: `${base}/${request.collectionId}/${request.id}${item.path}`
+        collection: request.collection
       }))
     })),
     startedAt: server ? startedAt : undefined,
