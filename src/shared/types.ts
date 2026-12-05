@@ -880,6 +880,8 @@ export interface DevDockApi {
   apiState(): Promise<ApiState>
   apiSaveCollection(collection: ApiCollection): Promise<ApiState>
   apiReorderCollections(ids: string[]): Promise<ApiState>
+  apiDuplicateCollection(collectionId: string): Promise<ApiState>
+  apiDuplicateNode(collectionId: string, nodeId: string): Promise<ApiState>
   apiMoveNode(
     sourceCollectionId: string,
     nodeId: string,

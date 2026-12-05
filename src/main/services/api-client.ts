@@ -544,6 +544,87 @@ export function reorderCollections(ids: string[]): ApiState {
   return apiState()
 }
 
+function copyName(base: string, taken: Set<string>): string {
+  const matched = base.match(/^(.*?) 副本(?: (\d+))?$/)
+  const root = matched ? matched[1] : base
+  let index = matched ? Number(matched[2] ?? 1) + 1 : 1
+  const build = (value: number): string => (value > 1 ? `${root} 副本 ${value}` : `${root} 副本`)
+  let candidate = build(index)
+  while (taken.has(candidate)) candidate = build(++index)
+  return candidate
+}
+
+/** 深拷贝节点并为所有层级重新生成 id */
+function cloneNodeDeep(node: ApiNode): ApiNode {
+  const copy = JSON.parse(JSON.stringify(node)) as ApiNode
+  const regenerate = (item: ApiNode): void => {
+    if (item.type === 'folder') {
+      item.folder.id = newId('fd')
+      item.folder.children.forEach(regenerate)
+      return
+    }
+    const request = item.request
+    request.id = newId('req')
+    request.params = request.params.map((kv) => ({ ...kv, id: newId('kv') }))
+    request.headers = request.headers.map((kv) => ({ ...kv, id: newId('kv') }))
+    request.body.params = request.body.params.map((kv) => ({ ...kv, id: newId('kv') }))
+    request.assertions = request.assertions.map((rule) => ({ ...rule, id: newId('as') }))
+    request.extract = request.extract.map((rule) => ({ ...rule, id: newId('ex') }))
+    request.examples = request.examples.map((example) => ({ ...example, id: newId('eg') }))
+  }
+  regenerate(copy)
+  return copy
+}
+
+export function duplicateCollection(collectionId: string): ApiState {
+  const list = loadCollections()
+  const index = list.findIndex((item) => item.id === collectionId)
+  if (index < 0) throw new Error('集合不存在')
+  const source = list[index]
+  const copy: ApiCollection = {
+    ...source,
+    id: newId('col'),
+    name: copyName(source.name, new Set(list.map((item) => item.name))),
+    variables: source.variables.map((item) => ({ ...item, id: newId('kv') })),
+    children: source.children.map(cloneNodeDeep),
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  }
+  list.splice(index + 1, 0, copy)
+  saveCollections(list)
+  return apiState()
+}
+
+function findNodeContainer(nodes: ApiNode[], id: string): ApiNode[] | null {
+  if (nodes.some((node) => nodeIdentifier(node) === id)) return nodes
+  for (const node of nodes) {
+    if (node.type !== 'folder') continue
+    const found = findNodeContainer(node.folder.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+export function duplicateNode(collectionId: string, nodeId: string): ApiState {
+  const list = loadCollections()
+  const collection = list.find((item) => item.id === collectionId)
+  if (!collection) throw new Error('集合不存在')
+  const container = findNodeContainer(collection.children, nodeId)
+  if (!container) throw new Error('节点不存在')
+  const index = container.findIndex((node) => nodeIdentifier(node) === nodeId)
+  const source = container[index]
+  const copy = cloneNodeDeep(source)
+  const names = new Set(
+    container.map((node) => (node.type === 'folder' ? node.folder.name : node.request.name))
+  )
+  if (copy.type === 'folder') copy.folder.name = copyName(copy.folder.name, names)
+  else copy.request.name = copyName(copy.request.name, names)
+  container.splice(index + 1, 0, copy)
+  collection.updatedAt = Date.now()
+  saveCollections(list)
+  return apiState()
+}
+
 export function saveCollection(collection: ApiCollection): ApiState {
   const list = loadCollections()
   const existing = list.find((item) => item.id === collection.id)

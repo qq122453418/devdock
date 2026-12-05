@@ -42,6 +42,8 @@ import {
   findCollection,
   importCurl,
   importOpenapiAndSave,
+  duplicateCollection,
+  duplicateNode,
   moveNode,
   removeCookie,
   reorderCollections,
@@ -775,6 +777,21 @@ export function registerIpc(): void {
 
   ipcMain.handle('api:save-collection', async (_event, collection: unknown) =>
     invoke('api.saveCollection', { collection })
+  )
+
+  ipcMain.handle('api:duplicate-collection', async (_event, collectionId: unknown) => {
+    if (typeof collectionId !== 'string') throw new Error('参数错误')
+    return duplicateCollection(collectionId)
+  })
+
+  ipcMain.handle(
+    'api:duplicate-node',
+    async (_event, collectionId: unknown, nodeId: unknown) => {
+      if (typeof collectionId !== 'string' || typeof nodeId !== 'string') {
+        throw new Error('参数错误')
+      }
+      return duplicateNode(collectionId, nodeId)
+    }
   )
 
   ipcMain.handle('api:reorder-collections', async (_event, ids: unknown) => {

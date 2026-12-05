@@ -134,6 +134,10 @@ const api: DevDockApi = {
     ipcRenderer.invoke('api:save-collection', collection),
   apiReorderCollections: (ids: string[]): Promise<ApiState> =>
     ipcRenderer.invoke('api:reorder-collections', ids),
+  apiDuplicateCollection: (collectionId: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:duplicate-collection', collectionId),
+  apiDuplicateNode: (collectionId: string, nodeId: string): Promise<ApiState> =>
+    ipcRenderer.invoke('api:duplicate-node', collectionId, nodeId),
   apiMoveNode: (
     sourceCollectionId: string,
     nodeId: string,

@@ -1077,18 +1077,20 @@ async function onRowDrop(row: TreeRow, event: DragEvent): Promise<void> {
   }
 }
 
-function copyRowContent(row: TreeRow): void {
-  let value = row.name
-  let label = '名称'
-  if (row.kind === 'request') {
-    const location = findRequestLocation(state.value?.collections ?? [], row.id)
-    if (location?.request.url) {
-      value = location.request.url
-      label = '请求 URL'
+async function duplicateRow(row: TreeRow): Promise<void> {
+  try {
+    state.value =
+      row.kind === 'collection'
+        ? await window.api.apiDuplicateCollection(row.collectionId)
+        : await window.api.apiDuplicateNode(row.collectionId, row.id)
+    expanded.value[row.collectionId] = true
+    if (row.kind !== 'collection' && row.parentFolderId) {
+      expanded.value[row.parentFolderId] = true
     }
+    emit('toast', '已创建副本', 'ok')
+  } catch (err) {
+    emit('toast', humanize(err), 'err')
   }
-  void window.api.copyText(value)
-  emit('toast', `已复制${label}`, 'ok')
 }
 
 function openRow(row: TreeRow): void {
@@ -1360,13 +1362,7 @@ onBeforeUnmount(() => {
               <span class="dot" :class="row.kind">{{ row.kind === 'collection' ? '集' : row.kind === 'folder' ? '目' : '接' }}</span>
               <span class="row-name">{{ row.name }}</span>
               <span v-if="row.method" class="method-badge" :class="row.method">{{ row.method }}</span>
-              <button
-                class="row-copy"
-                :title="row.kind === 'request' ? '复制请求 URL' : '复制名称'"
-                @click.stop="copyRowContent(row)"
-              >
-                ⧉
-              </button>
+              <button class="row-copy" title="创建副本" @click.stop="duplicateRow(row)">⧉</button>
               <button class="row-del" title="删除" @click.stop="removeRow(row)">×</button>
             </div>
           </div>
