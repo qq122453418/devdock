@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { askConfirm } from './confirm'
 import ApiKeyValueEditor from './ApiKeyValueEditor.vue'
+
+const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 import type {
   ApiBody,
   ApiCollection,
@@ -243,9 +245,6 @@ const failedAssertions = computed(
   () => result.value?.assertions.filter((item) => !item.passed) ?? []
 )
 
-const bodyPlaceholder = computed(() =>
-  draft.value.body.mode === 'json' ? '{\n  "name": "demo"\n}' : '请求体内容'
-)
 const curlPlaceholder = `curl -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' -d '{"user":"demo"}'`
 const openapiPlaceholder = '{ "openapi": "3.0.0", ... }'
 
@@ -1477,11 +1476,12 @@ onBeforeUnmount(() => {
                   <p v-if="draft.body.mode === 'form-data'" class="hint">
                     文件上传：字段名填 __file，值填本地文件的完整路径；其余字段按普通文本发送。
                   </p>
-                  <textarea
+                  <CodeEditor
                     v-else-if="draft.body.mode !== 'none' && draft.body.mode !== 'binary'"
                     v-model="draft.body.text"
-                    class="code-area"
-                    :placeholder="bodyPlaceholder"
+                    :language="draft.body.mode === 'json' ? 'json' : draft.body.mode === 'xml' ? 'xml' : 'plaintext'"
+                    height="220px"
+                    aria-label="请求体"
                   />
                   <p v-else-if="draft.body.mode === 'none'" class="hint">当前请求不带请求体。</p>
                 </div>
@@ -1591,19 +1591,11 @@ onBeforeUnmount(() => {
                 <div v-else-if="editorTab === 'script'" class="pane">
                   <label class="field">
                     <span>前置脚本</span>
-                    <textarea
-                      v-model="draft.preScript"
-                      class="code-area"
-                      placeholder="vars.set('token', 'demo')\nrequest.setHeader('X-Trace', 'devdock')"
-                    />
+                    <CodeEditor v-model="draft.preScript" language="javascript" height="150px" aria-label="前置脚本" />
                   </label>
                   <label class="field">
                     <span>后置脚本</span>
-                    <textarea
-                      v-model="draft.postScript"
-                      class="code-area"
-                      placeholder="assert(response.status === 200, '状态应为 200')\nvars.set('userId', response.json().id)"
-                    />
+                    <CodeEditor v-model="draft.postScript" language="javascript" height="150px" aria-label="后置脚本" />
                   </label>
                   <p class="hint">
                     可用对象：request（method / url / headers / body，可 setUrl / setHeader / removeHeader / setBody）、response（status / statusText / headers / text() / json() / cookies）、vars（get / set / unset / all）、assert(条件, 说明)、console。脚本 2 秒超时，不可使用 require / process / 网络。
@@ -1628,11 +1620,7 @@ onBeforeUnmount(() => {
                 <div v-else class="pane">
                   <label class="field">
                     <span>接口说明（Markdown，会出现在文档页与导出的 Markdown 里）</span>
-                    <textarea
-                      v-model="draft.description"
-                      class="code-area tall"
-                      placeholder="例如：登录接口，返回 access_token，后续请求放在 Authorization: Bearer {{token}}。"
-                    />
+                    <CodeEditor v-model="draft.description" language="markdown" height="240px" aria-label="接口说明" />
                   </label>
                 </div>
               </div>
@@ -1768,7 +1756,7 @@ onBeforeUnmount(() => {
           </label>
           <label class="field">
             <span>说明（Markdown）</span>
-            <textarea v-model="meta.description" class="code-area" />
+            <CodeEditor v-model="meta.description" language="markdown" height="140px" aria-label="集合或目录说明" />
           </label>
           <template v-if="meta.kind === 'collection'">
             <div class="field">
@@ -1777,11 +1765,11 @@ onBeforeUnmount(() => {
             </div>
             <label class="field">
               <span>前置脚本</span>
-              <textarea v-model="meta.preScript" class="code-area" />
+              <CodeEditor v-model="meta.preScript" language="javascript" height="140px" aria-label="集合前置脚本" />
             </label>
             <label class="field">
               <span>后置脚本</span>
-              <textarea v-model="meta.postScript" class="code-area" />
+              <CodeEditor v-model="meta.postScript" language="javascript" height="140px" aria-label="集合后置脚本" />
             </label>
           </template>
           <div class="dialog-foot">

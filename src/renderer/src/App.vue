@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ServiceCard from './components/ServiceCard.vue'
 import ServiceConfigPanel from './components/ServiceConfigPanel.vue'
 import MySqlPanel from './components/MySqlPanel.vue'
@@ -8,7 +8,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
-import ApiPanel from './components/ApiPanel.vue'
+const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
 import type {
   AiConfirmationDecision,
   AiConfirmationRequest,
