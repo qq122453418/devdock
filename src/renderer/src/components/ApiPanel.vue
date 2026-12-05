@@ -71,6 +71,8 @@ const runResult = ref<ApiRunResult | null>(null)
 const envId = ref('')
 const search = ref('')
 const expanded = ref<Record<string, boolean>>({})
+const draggingCollection = ref('')
+const collectionDrop = ref<{ id: string; after: boolean } | null>(null)
 const docs = ref('')
 const docsLoading = ref(false)
 const savedNotice = ref('')
@@ -861,6 +863,57 @@ function toggleExpanded(id: string, fallback: boolean): void {
   expanded.value[id] = current === undefined ? !fallback : !current
 }
 
+function onCollectionDragStart(row: TreeRow, event: DragEvent): void {
+  if (row.kind !== 'collection') return
+  draggingCollection.value = row.id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', row.id)
+  }
+}
+
+function onCollectionDragOver(row: TreeRow, event: DragEvent): void {
+  if (!draggingCollection.value || row.kind !== 'collection' || row.id === draggingCollection.value) {
+    return
+  }
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  collectionDrop.value = { id: row.id, after: event.clientY > rect.top + rect.height / 2 }
+}
+
+function onCollectionDragLeave(row: TreeRow): void {
+  if (collectionDrop.value?.id === row.id) collectionDrop.value = null
+}
+
+function resetCollectionDrag(): void {
+  draggingCollection.value = ''
+  collectionDrop.value = null
+}
+
+async function onCollectionDrop(row: TreeRow, event: DragEvent): Promise<void> {
+  const dragging = draggingCollection.value
+  const after = collectionDrop.value?.id === row.id ? collectionDrop.value.after : false
+  if (!dragging || row.kind !== 'collection' || row.id === dragging) {
+    resetCollectionDrag()
+    return
+  }
+  event.preventDefault()
+  resetCollectionDrag()
+  const ids = (state.value?.collections ?? []).map((item) => item.id)
+  const from = ids.indexOf(dragging)
+  if (from < 0 || !ids.includes(row.id)) return
+  ids.splice(from, 1)
+  const insertAt = ids.indexOf(row.id) + (after ? 1 : 0)
+  ids.splice(insertAt, 0, dragging)
+  try {
+    state.value = await window.api.apiReorderCollections(ids)
+    emit('toast', '集合顺序已保存', 'ok')
+  } catch (err) {
+    emit('toast', humanize(err), 'err')
+  }
+}
+
 function openRow(row: TreeRow): void {
   if (row.kind === 'collection') {
     const collection = state.value?.collections.find((item) => item.id === row.id)
@@ -1097,10 +1150,20 @@ onBeforeUnmount(() => {
                   (row.kind === 'request' && row.id === selected.requestId) ||
                   (row.kind !== 'request' && row.id === selected.collectionId && selected.kind === row.kind) ||
                   (row.kind === 'folder' && row.id === selected.folderId),
-                'is-collection': row.kind === 'collection'
+                'is-collection': row.kind === 'collection',
+                dragging: draggingCollection === row.id,
+                'drop-before': collectionDrop?.id === row.id && !collectionDrop.after,
+                'drop-after': collectionDrop?.id === row.id && collectionDrop.after
               }"
               :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+              :draggable="row.kind === 'collection'"
+              :title="row.kind === 'collection' ? '拖动调整集合顺序' : ''"
               @click="openRow(row)"
+              @dragstart="onCollectionDragStart(row, $event)"
+              @dragover="onCollectionDragOver(row, $event)"
+              @dragleave="onCollectionDragLeave(row)"
+              @drop="onCollectionDrop(row, $event)"
+              @dragend="resetCollectionDrag"
             >
               <button
                 v-if="row.hasChildren"
@@ -1467,7 +1530,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 新建 -->
-      <div v-if="createDialog" class="modal-mask" @click.self="createDialog = null">
+      <div v-if="createDialog" class="modal-mask">
         <div class="dialog">
           <h3>
             {{ createDialog.kind === 'collection' ? '新建集合' : createDialog.kind === 'folder' ? '新建目录' : '新建请求' }}
@@ -1484,7 +1547,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 集合 / 目录信息 -->
-      <div v-if="meta" class="modal-mask" @click.self="meta = null">
+      <div v-if="meta" class="modal-mask">
         <div class="dialog wide">
           <h3>{{ meta.kind === 'collection' ? '编辑集合' : '编辑目录' }}</h3>
           <label class="field">
@@ -1517,7 +1580,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 环境 -->
-      <div v-if="envOpen" class="modal-mask" @click.self="envOpen = false">
+      <div v-if="envOpen" class="modal-mask">
         <div class="dialog wide">
           <h3>环境与全局变量</h3>
           <nav class="tabs small">
@@ -1565,7 +1628,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Cookie -->
-      <div v-if="cookieOpen" class="modal-mask" @click.self="cookieOpen = false">
+      <div v-if="cookieOpen" class="modal-mask">
         <div class="dialog wide">
           <h3>Cookie</h3>
           <div v-if="!(state?.cookies.length)" class="empty">还没有 Cookie</div>
@@ -1593,7 +1656,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 导入 -->
-      <div v-if="importOpen" class="modal-mask" @click.self="importOpen = false">
+      <div v-if="importOpen" class="modal-mask">
         <div class="dialog wide">
           <h3>导入</h3>
           <nav class="tabs small">
@@ -1738,8 +1801,25 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+.tree-row.is-collection {
+  cursor: grab;
+}
+
 .tree-row.is-collection .row-name {
   font-weight: 600;
+}
+
+.tree-row.dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.tree-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tree-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .caret {

@@ -132,6 +132,8 @@ const api: DevDockApi = {
   apiState: (): Promise<ApiState> => ipcRenderer.invoke('api:state'),
   apiSaveCollection: (collection: ApiCollection): Promise<ApiState> =>
     ipcRenderer.invoke('api:save-collection', collection),
+  apiReorderCollections: (ids: string[]): Promise<ApiState> =>
+    ipcRenderer.invoke('api:reorder-collections', ids),
   apiSaveFolder: (collectionId: string, folder: ApiFolder, parentId?: string): Promise<ApiState> =>
     ipcRenderer.invoke('api:save-folder', collectionId, folder, parentId),
   apiSaveRequest: (collectionId: string, request: ApiRequest, folderId?: string): Promise<ApiState> =>

@@ -457,6 +457,23 @@ function mergeNodesSecrets(incoming: ApiNode[], existing: ApiNode[]): ApiNode[] 
   })
 }
 
+export function reorderCollections(ids: string[]): ApiState {
+  const list = loadCollections()
+  const byId = new Map(list.map((item) => [item.id, item]))
+  const next: ApiCollection[] = []
+  for (const id of ids) {
+    const collection = byId.get(id)
+    if (!collection) continue
+    next.push(collection)
+    byId.delete(id)
+  }
+  for (const collection of list) {
+    if (byId.has(collection.id)) next.push(collection)
+  }
+  saveCollections(next)
+  return apiState()
+}
+
 export function saveCollection(collection: ApiCollection): ApiState {
   const list = loadCollections()
   const existing = list.find((item) => item.id === collection.id)

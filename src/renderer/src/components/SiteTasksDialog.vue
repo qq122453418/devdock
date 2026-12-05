@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tasks-mask" @click.self="emit('close')">
+  <div class="tasks-mask">
     <section class="tasks-dialog">
       <header class="tasks-head">
         <div>

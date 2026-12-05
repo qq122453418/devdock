@@ -43,6 +43,7 @@ import {
   importCurl,
   importOpenapiAndSave,
   removeCookie,
+  reorderCollections,
   run as runApi,
   send as sendApi
 } from './services/api-client'
@@ -774,6 +775,13 @@ export function registerIpc(): void {
   ipcMain.handle('api:save-collection', async (_event, collection: unknown) =>
     invoke('api.saveCollection', { collection })
   )
+
+  ipcMain.handle('api:reorder-collections', async (_event, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.some((item) => typeof item !== 'string')) {
+      throw new Error('参数错误')
+    }
+    return reorderCollections(ids as string[])
+  })
 
   ipcMain.handle(
     'api:save-folder',

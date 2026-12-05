@@ -357,7 +357,7 @@ function onAutoStart(event: Event): void {
     </div>
 
     <Teleport to="body">
-      <div v-if="installOpen" class="install-mask" @click.self="installOpen = false">
+      <div v-if="installOpen" class="install-mask">
         <section class="install-panel">
           <header class="install-head">
             <div>
