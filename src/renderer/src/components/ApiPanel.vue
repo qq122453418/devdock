@@ -1059,6 +1059,20 @@ async function onRowDrop(row: TreeRow, event: DragEvent): Promise<void> {
   }
 }
 
+function copyRowContent(row: TreeRow): void {
+  let value = row.name
+  let label = '名称'
+  if (row.kind === 'request') {
+    const location = findRequestLocation(state.value?.collections ?? [], row.id)
+    if (location?.request.url) {
+      value = location.request.url
+      label = '请求 URL'
+    }
+  }
+  void window.api.copyText(value)
+  emit('toast', `已复制${label}`, 'ok')
+}
+
 function openRow(row: TreeRow): void {
   if (row.kind === 'collection') {
     const collection = state.value?.collections.find((item) => item.id === row.id)
@@ -1326,6 +1340,13 @@ onBeforeUnmount(() => {
               <span class="dot" :class="row.kind">{{ row.kind === 'collection' ? '集' : row.kind === 'folder' ? '目' : '接' }}</span>
               <span class="row-name">{{ row.name }}</span>
               <span v-if="row.method" class="method-badge" :class="row.method">{{ row.method }}</span>
+              <button
+                class="row-copy"
+                :title="row.kind === 'request' ? '复制请求 URL' : '复制名称'"
+                @click.stop="copyRowContent(row)"
+              >
+                ⧉
+              </button>
               <button class="row-del" title="删除" @click.stop="removeRow(row)">×</button>
             </div>
           </div>
@@ -2020,6 +2041,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.row-copy,
 .row-del {
   padding: 0 5px;
   border: none;
@@ -2028,8 +2050,13 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
+.tree-row:hover .row-copy,
 .tree-row:hover .row-del {
   opacity: 1;
+}
+
+.row-copy:hover {
+  color: var(--accent);
 }
 
 .row-del:hover {
@@ -2153,6 +2180,23 @@ onBeforeUnmount(() => {
   font-size: 13px;
   line-height: 1.65;
   user-select: text;
+}
+
+/* 列表 / 表格 / 响应内容可选中复制；树行保留不可选中，避免影响拖动 */
+.response-head,
+.request-meta,
+.response-body,
+.data-table,
+.assert-list,
+.run-row,
+.history,
+.example-item,
+.env-list {
+  user-select: text;
+}
+
+.tree-row {
+  user-select: none;
 }
 
 .doc-body.empty {
