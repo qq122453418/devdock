@@ -1358,6 +1358,15 @@ function hitTime(at: number): string {
   return new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
 }
 
+async function copyMockUrl(url: string): Promise<void> {
+  try {
+    await window.api.copyText(url)
+    emit('toast', '已复制 Mock 地址', 'ok')
+  } catch (error) {
+    mockError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
 onMounted(async () => {
   await loadState()
   void refreshMock()
@@ -1983,11 +1992,25 @@ onBeforeUnmount(() => {
             <code>__request</code>、<code>__example</code>、<code>__status</code>、<code>__delay</code> 可临时覆盖。
           </p>
           <div v-if="mockState?.collections.length" class="mock-collections">
-            <p class="hint">集合地址（同名接口用对应前缀区分）：</p>
-            <div v-for="item in mockState?.collections ?? []" :key="item.id" class="mock-collection-row">
-              <span class="mock-collection-name">{{ item.name }}</span>
-              <code>{{ item.baseUrl }}</code>
-              <span class="mock-collection-count">{{ item.requestCount }} 个请求</span>
+            <p class="hint">集合与请求地址（点「复制」直接使用）：</p>
+            <div v-for="item in mockState?.collections ?? []" :key="item.id" class="mock-collection">
+              <div class="mock-collection-row">
+                <span class="mock-collection-name">{{ item.name }}</span>
+                <code>{{ item.baseUrl }}</code>
+                <span class="mock-collection-count">{{ item.requestCount }} 个请求</span>
+                <button class="ghost tiny" @click="copyMockUrl(item.baseUrl)">复制集合</button>
+              </div>
+              <div v-for="request in item.requests" :key="request.id" class="mock-request-row">
+                <span class="mock-request-name">{{ request.method }} {{ request.name }}</span>
+                <code>{{ request.url }}</code>
+                <button class="ghost tiny" @click="copyMockUrl(request.url)">复制</button>
+              </div>
+            </div>
+          </div>
+          <div v-if="mockState?.skipped.length" class="mock-skipped">
+            <p class="hint">以下请求没有填写 URL，未参与 Mock：</p>
+            <div v-for="item in mockState?.skipped ?? []" :key="item.id" class="mock-skipped-row">
+              {{ item.collection }} / {{ item.name }}（{{ item.reason }}）
             </div>
           </div>
           <div v-if="mockState?.duplicates.length" class="mock-conflicts">
@@ -2994,6 +3017,17 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
+.mock-collection {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.mock-collection:last-child {
+  border-bottom: none;
+}
+
 .mock-collection-row {
   display: flex;
   flex-wrap: wrap;
@@ -3007,7 +3041,37 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
+.mock-request-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mock-request-name {
+  min-width: 120px;
+  color: var(--text);
+}
+
+.mock-request-row code {
+  flex: 1;
+}
+
+.mock-skipped {
+  display: grid;
+  gap: 2px;
+}
+
+.mock-skipped-row {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .mock-collection-row code,
+.mock-request-row code,
 .mock-duplicate-row code {
   overflow-wrap: anywhere;
 }

@@ -803,12 +803,29 @@ export interface MockStartInput {
   environment?: string
 }
 
+export interface MockRequestInfo {
+  id: string
+  name: string
+  method: string
+  path: string
+  /** 请求级地址，直接命中该请求 */
+  url: string
+}
+
+export interface MockSkippedRequest {
+  id: string
+  name: string
+  collection: string
+  reason: string
+}
+
 export interface MockCollectionInfo {
   id: string
   name: string
   /** 集合前缀地址，如 http://127.0.0.1:3211/col_abc */
   baseUrl: string
   requestCount: number
+  requests: MockRequestInfo[]
 }
 
 export interface MockDuplicateRequest {
@@ -847,6 +864,8 @@ export interface MockStatus {
   requestCount: number
   collections: MockCollectionInfo[]
   duplicates: MockDuplicate[]
+  /** URL 为空等无法参与 Mock 的请求 */
+  skipped: MockSkippedRequest[]
   startedAt?: number
   /** 最近 50 条命中，完整日志用 mock.logs */
   hits: MockHit[]

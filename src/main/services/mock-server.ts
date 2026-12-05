@@ -30,7 +30,13 @@ interface MockIndex {
   byCollection: Map<string, MockCandidate[]>
   byRequest: Map<string, MockCandidate>
   collectionIds: Set<string>
-  collections: Array<{ id: string; name: string; requestCount: number }>
+  collections: Array<{
+    id: string
+    name: string
+    requestCount: number
+    requests: Array<{ id: string; name: string; method: string; path: string }>
+  }>
+  skipped: Array<{ id: string; name: string; collection: string; reason: string }>
   duplicates: Array<{
     method: string
     path: string
@@ -138,10 +144,11 @@ function buildIndex(sources: ApiMockSources): MockIndex {
   const byRequest = new Map<string, MockCandidate>()
   const collectionIds = new Set<string>()
   const collections: MockIndex['collections'] = []
+  const skipped: MockIndex['skipped'] = []
 
   for (const collection of sources.collections) {
     collectionIds.add(collection.id)
-    let requestCount = 0
+    const requests: Array<{ id: string; name: string; method: string; path: string }> = []
     const visit = (nodes: typeof collection.children): void => {
       for (const node of nodes) {
         if (node.type === 'folder') {
@@ -150,8 +157,15 @@ function buildIndex(sources: ApiMockSources): MockIndex {
         }
         const request = node.request
         const path = pathOf(request.url)
-        if (!path) continue
-        requestCount++
+        if (!path) {
+          skipped.push({
+            id: request.id,
+            name: request.name,
+            collection: collection.name,
+            reason: '未填写 URL'
+          })
+          continue
+        }
         const candidate: MockCandidate = {
           method: request.method.toUpperCase(),
           path,
@@ -160,6 +174,12 @@ function buildIndex(sources: ApiMockSources): MockIndex {
           collection
         }
         all.push(candidate)
+        requests.push({
+          id: request.id,
+          name: request.name,
+          method: candidate.method,
+          path
+        })
         const list = byCollection.get(collection.id) ?? []
         list.push(candidate)
         byCollection.set(collection.id, list)
@@ -167,7 +187,12 @@ function buildIndex(sources: ApiMockSources): MockIndex {
       }
     }
     visit(collection.children)
-    collections.push({ id: collection.id, name: collection.name, requestCount })
+    collections.push({
+      id: collection.id,
+      name: collection.name,
+      requestCount: requests.length,
+      requests
+    })
   }
 
   const groups = new Map<string, MockCandidate[]>()
@@ -196,6 +221,7 @@ function buildIndex(sources: ApiMockSources): MockIndex {
     byRequest,
     collectionIds,
     collections,
+    skipped,
     duplicates,
     routeCount: groups.size
   }
@@ -476,8 +502,13 @@ export function mockStatus(): MockStatus {
     requestCount: index.all.length,
     collections: index.collections.map((item) => ({
       ...item,
-      baseUrl: `${base}/${item.id}`
+      baseUrl: `${base}/${item.id}`,
+      requests: item.requests.map((request) => ({
+        ...request,
+        url: `${base}/${item.id}/${request.id}${request.path}`
+      }))
     })),
+    skipped: index.skipped,
     duplicates: index.duplicates.map((item) => ({
       method: item.method,
       path: item.path,
