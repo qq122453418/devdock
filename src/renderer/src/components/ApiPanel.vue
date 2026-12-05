@@ -245,8 +245,6 @@ const failedAssertions = computed(
   () => result.value?.assertions.filter((item) => !item.passed) ?? []
 )
 
-const curlPlaceholder = `curl -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' -d '{"user":"demo"}'`
-const openapiPlaceholder = '{ "openapi": "3.0.0", ... }'
 
 function uid(prefix: string): string {
   return `${prefix}_${Math.random().toString(16).slice(2, 10)}`
@@ -1866,10 +1864,11 @@ onBeforeUnmount(() => {
           <p class="hint">
             {{ importMode === 'curl' ? '粘贴 curl 命令，解析后直接进入编辑器，保存前不会写入集合。' : '粘贴 OpenAPI 3 / Swagger 2 的 JSON，或选择文件；会生成一个新的集合。' }}
           </p>
-          <textarea
+          <CodeEditor
             v-model="importText"
-            class="code-area tall"
-            :placeholder="importMode === 'curl' ? curlPlaceholder : openapiPlaceholder"
+            :language="importMode === 'openapi' ? 'json' : 'plaintext'"
+            height="240px"
+            aria-label="导入内容"
           />
           <div class="dialog-foot">
             <button v-if="importMode === 'openapi'" class="ghost" @click="pickOpenapi">选择 JSON 文件</button>
@@ -2421,25 +2420,6 @@ onBeforeUnmount(() => {
 .field input,
 .field select {
   height: 31px;
-}
-
-.code-area {
-  width: 100%;
-  min-height: 110px;
-  resize: vertical;
-  padding: 9px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--code-bg);
-  color: var(--text);
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  user-select: text;
-}
-
-.code-area.tall {
-  min-height: 180px;
 }
 
 .assert-row {
