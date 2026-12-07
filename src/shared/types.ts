@@ -38,6 +38,23 @@ export interface PortOwnerInfo {
   reason?: string
 }
 
+/** 本地 HTTPS 证书状态：mkcert 可执行文件、根证书与系统信任情况 */
+export interface CertState {
+  installed: boolean
+  caReady: boolean
+  trusted: boolean
+  version: string
+  caRoot: string
+  warning?: string
+}
+
+export interface CertReissueResult {
+  siteId: string
+  name: string
+  ok: boolean
+  error?: string
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -946,6 +963,10 @@ export interface DevDockApi {
   setPort(kind: ServiceKind, port: number): Promise<AppState>
   inspectPort(port: number): Promise<PortOwnerInfo>
   killPortOwner(port: number, pid: number): Promise<PortOwnerInfo>
+  certState(): Promise<CertState>
+  certInstall(): Promise<CertState>
+  certTrust(): Promise<CertState>
+  certReissue(): Promise<CertReissueResult[]>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

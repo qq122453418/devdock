@@ -447,6 +447,11 @@ export function registerIpc(): void {
     return invoke('port.kill', { port, pid })
   })
 
+  ipcMain.handle('cert:state', () => invoke('cert.state'))
+  ipcMain.handle('cert:install', () => invoke('cert.install'))
+  ipcMain.handle('cert:trust', () => invoke('cert.trust'))
+  ipcMain.handle('cert:reissue', () => invoke('cert.reissue'))
+
   ipcMain.handle('version:import', async (event, kind: unknown) => {
     if (!isKind(kind)) throw new Error('未知服务类型')
     const win = BrowserWindow.fromWebContents(event.sender) ?? undefined

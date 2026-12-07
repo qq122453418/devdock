@@ -13,6 +13,7 @@ import { apiCommands } from './api'
 import { mockCommands } from './mock'
 import { nodeCommands } from './node'
 import { portCommands } from './port'
+import { certCommands } from './cert'
 
 let registered = false
 
@@ -34,7 +35,8 @@ export function registerAllCommands(): void {
     ...apiCommands,
     ...mockCommands,
     ...nodeCommands,
-    ...portCommands
+    ...portCommands,
+    ...certCommands
   ])
 }
 

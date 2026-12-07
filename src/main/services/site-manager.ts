@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync
 } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +17,7 @@ import { getSettings, getSiteTasks, setSiteTasks, setSites } from '../store'
 import { manager } from './process-manager'
 import { listInstalled } from './runtime-manager'
 import { sslCertPath, sslKeyPath, writeNginxConf, NGINX_PORT } from './config-generator'
+import { issueWithMkcert } from './mkcert'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
 import {
@@ -30,7 +32,7 @@ import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, parsePu
 import { listInstalledNode } from './node-runtime'
 import { normalizeNotes } from '../../shared/notes'
 import { restartSiteQueues, stopSiteTasks } from './task-manager'
-import type { HostsStatus, SiteConfig, SiteInput, SitesState } from '../../shared/types'
+import type { CertReissueResult, HostsStatus, SiteConfig, SiteInput, SitesState } from '../../shared/types'
 
 const HOSTS_FILE = 'C:\\Windows\\System32\\drivers\\etc\\hosts'
 const HOSTS_BEGIN = '# >>> DevDock managed >>>'
@@ -124,11 +126,18 @@ function ensureCertificate(site: SiteConfig): void {
   const key = sslKeyPath(site.id)
   if (existsSync(cert) && existsSync(key)) return
 
+  mkdirSync(join(configDir, 'ssl'), { recursive: true })
+  // 优先用 DevDock 管理的 mkcert 根证书签发；未准备或失败时回退 openssl 自签
+  try {
+    if (issueWithMkcert(site.domains, cert, key)) return
+  } catch {
+    // 回退到 openssl，失败原因由下方 openssl 的错误体现
+  }
+
   const openssl = findOpenssl()
   if (!openssl) {
-    throw new Error('未找到 openssl，无法生成自签证书；请安装 Git for Windows，或把 openssl 加入 PATH')
+    throw new Error('未找到 openssl，无法生成自签证书；请安装 Git for Windows，或在设置中安装并信任 mkcert 根证书')
   }
-  mkdirSync(join(configDir, 'ssl'), { recursive: true })
   const domain = site.domains[0]
   const days = String(getSettings().config.runtime.certDays)
   const result = spawnSync(
@@ -156,6 +165,29 @@ function ensureCertificate(site: SiteConfig): void {
     const detail = `${result.stderr || ''}${result.stdout || ''}`.trim()
     throw new Error(`生成自签证书失败：${detail || `openssl 退出码 ${result.status}`}`)
   }
+}
+
+/** 删除并重新签发所有启用 HTTPS 的站点证书；mkcert 根证书被信任后调用 */
+export async function reissueSiteCertificates(): Promise<CertReissueResult[]> {
+  const results: CertReissueResult[] = []
+  for (const site of getSettings().sites) {
+    if (!site.ssl) continue
+    try {
+      rmSync(sslCertPath(site.id), { force: true })
+      rmSync(sslKeyPath(site.id), { force: true })
+      ensureCertificate(site)
+      results.push({ siteId: site.id, name: site.name, ok: true })
+    } catch (error) {
+      results.push({
+        siteId: site.id,
+        name: site.name,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
+  if (results.some((item) => item.ok)) await applyNginx()
+  return results
 }
 
 function readHosts(): string {
