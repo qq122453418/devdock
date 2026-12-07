@@ -70,7 +70,9 @@ export function composerVersion(): string {
     const output = execFileSync(php, [composerPhar, '--version'], {
       encoding: 'utf8',
       timeout: 15000,
-      windowsHide: true
+      windowsHide: true,
+      // Composer 会把 PHP 版本与 diagnose 提示写到 stderr；这里一并接住，避免开发终端出现无关输出
+      stdio: ['ignore', 'pipe', 'pipe']
     })
     const matched = output.match(/Composer version\s+([^\s]+)/i)
     if (matched) version = matched[1]
