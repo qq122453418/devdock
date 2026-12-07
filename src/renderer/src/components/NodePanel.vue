@@ -174,9 +174,13 @@ onBeforeUnmount(() => {
             入口 <code>{{ state?.command.entry || 'bin/node' }}</code> →
             <code>{{ state?.command.target || '（未指向）' }}</code>
           </p>
-          <p v-if="state?.command.conflicts.length" class="warn">
-            PATH 中已有其他 Node（如 nvm）：{{ state.command.conflicts.join('、') }}。DevDock 入口会排在 PATH 最前，
-            如需恢复 nvm 请关闭全局命令或调整 PATH 顺序。
+          <p v-if="state?.command.systemConflicts?.length" class="warn">
+            系统 PATH 中存在 Node：{{ state.command.systemConflicts.join('、') }}。Windows 先加载系统 PATH，
+            DevDock 的用户入口无法覆盖；请从「系统环境变量」移除该目录（需管理员）后重新打开终端，或关闭全局命令继续用 nvm。
+          </p>
+          <p v-else-if="state?.command.conflicts.length" class="warn">
+            用户 PATH 中还有 Node：{{ state.command.conflicts.join('、') }}。DevDock 入口已排在用户 PATH 最前，
+            但已经在运行的终端需要重新打开才会生效。
           </p>
         </section>
 

@@ -38,6 +38,18 @@ if ($null -ne $key) {
 [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($raw)))
 `
 
+/** 读取系统 PATH（HKLM），用于判断用户 PATH 是否会被系统条目抢先 */
+const READ_MACHINE_PATH_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')
+$raw = ''
+if ($null -ne $key) {
+  $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  $key.Close()
+}
+[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($raw)))
+`
+
 /**
  * 写回当前用户 PATH：保留原有的 REG_EXPAND_SZ / REG_SZ 类型，
  * 只改 Path 值，然后广播 WM_SETTINGCHANGE 让新开的程序看到变化。
@@ -82,6 +94,11 @@ function runPowerShell(script: string, env?: NodeJS.ProcessEnv): Promise<string>
 
 async function readUserPath(): Promise<string> {
   const output = (await runPowerShell(READ_PATH_SCRIPT)).trim()
+  return output ? Buffer.from(output, 'base64').toString('utf8') : ''
+}
+
+async function readMachinePath(): Promise<string> {
+  const output = (await runPowerShell(READ_MACHINE_PATH_SCRIPT)).trim()
   return output ? Buffer.from(output, 'base64').toString('utf8') : ''
 }
 
@@ -328,13 +345,14 @@ function findConflicts(pathValue: string, kind: GlobalCommandKind): string[] {
   return [...found]
 }
 
-function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandInfo {
+function commandInfo(pathValue: string, kind: GlobalCommandKind, machinePathValue = ''): GlobalCommandInfo {
   const base = {
     kind,
     label: label(kind),
     enabled: pathHasEntry(pathValue, commandEntry(kind)),
     entry: commandEntry(kind),
-    conflicts: findConflicts(pathValue, kind)
+    conflicts: findConflicts(pathValue, kind),
+    systemConflicts: machinePathValue ? findConflicts(machinePathValue, kind) : []
   }
   if (kind === 'composer') {
     const installed = composerInstalled()
@@ -367,26 +385,39 @@ function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandI
 /** Node 不在服务卡片里，单独读一次 PATH 返回其入口状态 */
 export async function nodeCommandInfo(): Promise<GlobalCommandInfo> {
   let pathValue = ''
+  let machinePath = ''
   try {
     pathValue = await readUserPath()
   } catch {
     pathValue = ''
   }
-  return commandInfo(pathValue, 'node')
+  try {
+    machinePath = await readMachinePath()
+  } catch {
+    machinePath = ''
+  }
+  return commandInfo(pathValue, 'node', machinePath)
 }
 
-export async function globalCommandsState(): Promise<GlobalCommandsState> {  let pathValue = ''
+export async function globalCommandsState(): Promise<GlobalCommandsState> {
+  let pathValue = ''
+  let machinePath = ''
   let error = ''
   try {
     pathValue = await readUserPath()
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught)
   }
+  try {
+    machinePath = await readMachinePath()
+  } catch {
+    machinePath = ''
+  }
   return {
     commands: [
-      commandInfo(pathValue, 'php'),
-      commandInfo(pathValue, 'mysql'),
-      commandInfo(pathValue, 'composer')
+      commandInfo(pathValue, 'php', machinePath),
+      commandInfo(pathValue, 'mysql', machinePath),
+      commandInfo(pathValue, 'composer', machinePath)
     ],
     portable,
     error: error || undefined

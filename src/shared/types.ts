@@ -364,6 +364,8 @@ export interface GlobalCommandInfo {
   target: string
   /** PATH 中检测到的其他同名命令（目录） */
   conflicts: string[]
+  /** 系统 PATH（HKLM）中的同名命令；Windows 先加载系统 PATH，用户 PATH 覆盖不了 */
+  systemConflicts?: string[]
 }
 
 export interface GlobalCommandsState {
