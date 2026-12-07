@@ -76,9 +76,12 @@ function derivedUrls(kind: ServiceKind, version: string): string[] {
     return [`https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-${version}.zip`]
   }
   if (kind === 'postgresql') {
-    // EDB 官方 Windows 二进制 zip；DevDock 版本号 17.6.1 对应文件名 postgresql-17.6-1
+    // EDB 官方 Windows 二进制 zip；文件名里的构建号随发布变化（-1 / -2 / -3），逐个尝试
     const [major, minor] = version.split('.')
-    return [`https://get.enterprisedb.com/postgresql/postgresql-${major}.${minor}-1-windows-x64-binaries.zip`]
+    return [3, 2, 1].map(
+      (build) =>
+        `https://get.enterprisedb.com/postgresql/postgresql-${major}.${minor}-${build}-windows-x64-binaries.zip`
+    )
   }
   const build = phpBuildTag(version)
   const candidates = [build, ...['vs18', 'vs17', 'vs16', 'vc15', 'vc14'].filter((tag) => tag !== build)].slice(0, 3)

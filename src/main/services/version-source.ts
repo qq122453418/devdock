@@ -204,9 +204,30 @@ async function fetchMongodb(): Promise<CatalogItem[]> {
  * 抓取官方源的最新几个版本，写入内存中的在线目录（不落盘）。
  * 失败时抛错，调用方保留原有目录（启动时为空）。
  */
+/**
+ * EDB 下载页按「大版本 → 小版本」列出 Windows x64 二进制包，
+ * 链接形如 postgresql-17.12-3-windows-x64-binaries.zip；取最新的几个大版本。
+ */
+async function fetchPostgresql(): Promise<CatalogItem[]> {
+  const html = await fetchText(SOURCES.postgresql)
+  const versions = unique(
+    Array.from(
+      html.matchAll(/postgresql-(\d+\.\d+)-\d+-windows-x64-binaries\.zip(?:\.sha256)?/g),
+      (match) => match[1]
+    )
+  )
+    .map((version) => `${version}.0`)
+    .sort((a, b) => compareVersions(b, a))
+  const result = versions.slice(0, MAX_ITEMS).map((version) => ({ version, sizeMB: 0 }))
+  if (!result.length) throw new Error('未能从 enterprisedb.com 解析出版本号')
+  return result
+}
+
 export async function refreshCatalog(kind: ServiceKind): Promise<void> {
   if (kind === 'postgresql') {
-    throw new Error('PostgreSQL 暂无在线目录，请直接输入版本号（如 17.6.0）或导入本地 zip')
+    const items = await fetchPostgresql()
+    setRemoteCatalog(kind, items)
+    return
   }
   const items =
     kind === 'nginx'
