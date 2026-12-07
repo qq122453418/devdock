@@ -90,6 +90,13 @@ const api: DevDockApi = {
     ipcRenderer.invoke('php:install-extension', version, ext),
   phpRemoveExtension: (version: string, ext: string) =>
     ipcRenderer.invoke('php:remove-extension', version, ext),
+  pgOverview: (version: string) => ipcRenderer.invoke('pg:overview', version),
+  pgTables: (version: string, db: string) => ipcRenderer.invoke('pg:tables', version, db),
+  pgQuery: (version: string, db: string, sql: string) => ipcRenderer.invoke('pg:query', version, db, sql),
+  pgCreateDatabase: (version: string, name: string) =>
+    ipcRenderer.invoke('pg:create-database', version, name),
+  pgDropDatabase: (version: string, name: string) =>
+    ipcRenderer.invoke('pg:drop-database', version, name),
   nginxModules: () => ipcRenderer.invoke('nginx:modules'),
   mysqlConfig: (version: string) => ipcRenderer.invoke('mysql:config', version),
   mysqlSaveConfig: (version: string, config: MysqlConfig) =>

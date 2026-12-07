@@ -43,6 +43,11 @@ export const mongoDataRoot = join(dataDir, 'mongodb')
 export function mongoDataDir(version: string): string {
   return join(mongoDataRoot, version)
 }
+export const postgresDataRoot = join(dataDir, 'postgresql')
+/** PostgreSQL 数据目录按版本隔离：initdb 的 -D */
+export function postgresDataDir(version: string): string {
+  return join(postgresDataRoot, version)
+}
 export const tmpDir = join(homeDir, '.tmp')
 export const settingsFile = join(configDir, 'settings.json')
 /** 本地控制服务：端口 + token + pid；CLI / MCP 启动时读取 */
@@ -72,6 +77,7 @@ export function initDirs(): void {
     mysqlDataRoot,
     redisDataRoot,
     mongoDataRoot,
+    postgresDataRoot,
     tmpDir
   ]) {
     mkdirSync(dir, { recursive: true })

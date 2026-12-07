@@ -19,7 +19,8 @@ const DOWNLOAD_URLS: Record<ServiceKind, Record<string, string>> = {
     '8.0.40': 'https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.40-winx64.zip'
   },
   redis: {},
-  mongodb: {}
+  mongodb: {},
+  postgresql: {}
 }
 
 const RELATIVE_BIN: Record<ServiceKind, string> = {
@@ -27,7 +28,8 @@ const RELATIVE_BIN: Record<ServiceKind, string> = {
   mysql: join('bin', 'mysqld.exe'),
   nginx: 'nginx.exe',
   redis: 'redis-server.exe',
-  mongodb: join('bin', 'mongod.exe')
+  mongodb: join('bin', 'mongod.exe'),
+  postgresql: join('bin', 'postgres.exe')
 }
 
 /**
@@ -72,6 +74,11 @@ function derivedUrls(kind: ServiceKind, version: string): string[] {
   if (kind === 'mongodb') {
     // MongoDB 官方 Windows zip；版本号形如 8.2.12
     return [`https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-${version}.zip`]
+  }
+  if (kind === 'postgresql') {
+    // EDB 官方 Windows 二进制 zip；DevDock 版本号 17.6.1 对应文件名 postgresql-17.6-1
+    const [major, minor] = version.split('.')
+    return [`https://get.enterprisedb.com/postgresql/postgresql-${major}.${minor}-1-windows-x64-binaries.zip`]
   }
   const build = phpBuildTag(version)
   const candidates = [build, ...['vs18', 'vs17', 'vs16', 'vc15', 'vc14'].filter((tag) => tag !== build)].slice(0, 3)
@@ -211,8 +218,10 @@ export function installZip(kind: ServiceKind, zipPath: string, version?: string)
     const source = single ? join(workDir, entries[0]) : workDir
     const ver = version || guessVersion(basename(zipPath)) || guessVersion(entries[0] ?? '')
     if (!ver) throw new Error('无法从文件名识别版本号，请重命名压缩包，例如 php-8.3.14-nts.zip')
+    // PostgreSQL 的 EDB 包文件名是 17.6-1；统一成三段版本号 17.6.0 再落目录
+    const normalized = kind === 'postgresql' && /^\d+\.\d+$/.test(ver) ? `${ver}.0` : ver
 
-    const target = versionDir(kind, ver)
+    const target = versionDir(kind, normalized)
     const backup = `${target}.bak`
     mkdirSync(dirname(target), { recursive: true })
     rmSync(backup, { recursive: true, force: true })
@@ -221,21 +230,29 @@ export function installZip(kind: ServiceKind, zipPath: string, version?: string)
 
     try {
       renameSync(source, target)
-      if (!isInstalled(kind, ver)) {
+      if (!isInstalled(kind, normalized)) {
         throw new Error(`压缩包内没有找到 ${RELATIVE_BIN[kind]}，请确认下载的是官方 Windows 版本`)
       }
       // 已有可用的默认版本时保持不变；只有首次安装或原默认已失效才把新版本设为默认
       const current = getSettings().active[kind]
-      if (!current || !isInstalled(kind, current)) setActive(kind, ver)
+      if (!current || !isInstalled(kind, current)) setActive(kind, normalized)
       if (hadPrevious) rmSync(backup, { recursive: true, force: true })
-      return ver
+      return normalized
     } catch (error) {
-      rmSync(target, { recursive: true, force: true })
+      try {
+        rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      } catch {
+        // 目标目录删不干净时仍尝试恢复备份，避免旧版本一起丢失
+      }
       if (hadPrevious && existsSync(backup)) renameSync(backup, target)
       throw error
     }
   } finally {
-    rmSync(workDir, { recursive: true, force: true })
+    try {
+      rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch {
+      // PostgreSQL 等大包里的 pgAdmin 资源偶尔删不干净；临时目录清理失败不影响安装结果
+    }
   }
 }
 

@@ -14,7 +14,8 @@ const SOURCES: Record<ServiceKind, string> = {
   php: 'https://windows.php.net/downloads/releases/releases.json',
   mysql: 'https://dev.mysql.com/downloads/mysql/',
   redis: 'https://api.github.com/repos/redis-windows/redis-windows/releases?per_page=30',
-  mongodb: 'https://downloads.mongodb.org/current.json'
+  mongodb: 'https://downloads.mongodb.org/current.json',
+  postgresql: 'https://www.enterprisedb.com/download-postgresql-binaries'
 }
 
 function hostOf(url: string): string {
@@ -204,6 +205,9 @@ async function fetchMongodb(): Promise<CatalogItem[]> {
  * 失败时抛错，调用方保留原有目录（启动时为空）。
  */
 export async function refreshCatalog(kind: ServiceKind): Promise<void> {
+  if (kind === 'postgresql') {
+    throw new Error('PostgreSQL 暂无在线目录，请直接输入版本号（如 17.6.0）或导入本地 zip')
+  }
   const items =
     kind === 'nginx'
       ? await fetchNginx()

@@ -6,7 +6,7 @@ import { notFound, type CommandDefinition } from './types'
 
 const KIND_PROPERTY = {
   type: 'string' as const,
-  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb'],
+  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql'],
   description: '服务类型'
 }
 
@@ -21,7 +21,7 @@ interface VersionInput extends KindInput {
 export const serviceCommands: CommandDefinition<any, any>[] = [
   {
     name: 'service.list',
-    summary: '列出四个服务的运行状态',
+    summary: '列出各服务的运行状态',
     scopes: ['service:read'],
     risk: 'read',
     inputSchema: { type: 'object', properties: {} },
@@ -155,7 +155,7 @@ export const serviceCommands: CommandDefinition<any, any>[] = [
     inputSchema: { type: 'object', properties: {} },
     handler: async (_input: Record<string, never>, ctx) => {
       if (ctx.dryRun) {
-        const kinds = (['nginx', 'php', 'mysql', 'redis', 'mongodb'] as ServiceKind[]).filter((kind) =>
+        const kinds = (['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql'] as ServiceKind[]).filter((kind) =>
           resolveActive(kind)
         )
         return { dryRun: true, action: 'service.startAll', kinds }

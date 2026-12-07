@@ -19,7 +19,8 @@ const LABEL: Record<ServiceKind, string> = {
   php: 'PHP',
   mysql: 'MySQL',
   redis: 'Redis',
-  mongodb: 'MongoDB'
+  mongodb: 'MongoDB',
+  postgresql: 'PostgreSQL'
 }
 
 const info = ref<PortOwnerInfo | null>(null)

@@ -9,6 +9,7 @@ import PortConflictDialog from './components/PortConflictDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import NodePanel from './components/NodePanel.vue'
 import MailpitPanel from './components/MailpitPanel.vue'
+import PgPanel from './components/PgPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
 const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
@@ -26,7 +27,7 @@ import type {
   UpdateInfo
 } from '../../shared/types'
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql']
 
 const state = ref<AppState | null>(null)
 const info = ref<AppInfo | null>(null)
@@ -39,6 +40,8 @@ const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
 const nodeOpen = ref(false)
 const mailpitOpen = ref(false)
+const pgOpen = ref(false)
+const pgVersion = ref('')
 const mongoOpen = ref(false)
 const siteOpen = ref(false)
 const configOpen = ref(false)
@@ -96,7 +99,9 @@ const cards = computed(() => {
             ? snapshot.redisPorts
             : kind === 'mongodb'
               ? snapshot.mongoPorts
-              : {},
+              : kind === 'postgresql'
+                ? snapshot.postgresPorts
+                : {},
     defaultVersion: snapshot.active[kind]
   }))
 })
@@ -106,6 +111,7 @@ function label(kind: ServiceKind): string {
   if (kind === 'mysql') return 'MySQL'
   if (kind === 'redis') return 'Redis'
   if (kind === 'mongodb') return 'MongoDB'
+  if (kind === 'postgresql') return 'PostgreSQL'
   return 'Nginx'
 }
 
@@ -224,6 +230,11 @@ async function manageMongo(version: string): Promise<void> {
   }
 }
 
+async function managePostgres(version: string): Promise<void> {
+  pgVersion.value = version
+  pgOpen.value = true
+}
+
 async function respondConfirmation(decision: AiConfirmationDecision): Promise<void> {
   const current = confirmation.value
   if (!current) return
@@ -328,7 +339,8 @@ const autoStartServices = computed<Record<ServiceKind, boolean>>(
       php: false,
       mysql: false,
       redis: false,
-      mongodb: false
+      mongodb: false,
+      postgresql: false
     }
 )
 
@@ -552,7 +564,14 @@ onBeforeUnmount(() => {
           @activate="(version) => activateVersion(card.kind, version)"
           @start-version="(version) => startVersion(card.kind, version)"
           @stop-version="(version) => stopVersion(card.kind, version)"
-          @manage="(version) => (card.kind === 'mongodb' ? manageMongo(version) : manageMysql(version))"
+          @manage="
+            (version) =>
+              card.kind === 'mongodb'
+                ? manageMongo(version)
+                : card.kind === 'postgresql'
+                  ? managePostgres(version)
+                  : manageMysql(version)
+          "
           @settings="openServiceConfig(card.kind)"
           @settings-version="(version) => openServiceConfig(card.kind, version)"
           @remove-version="(version) => askRemoveVersion(card.kind, version)"
@@ -612,6 +631,7 @@ onBeforeUnmount(() => {
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
     <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
     <MailpitPanel v-if="mailpitOpen" @close="mailpitOpen = false" @toast="showToast" />
+    <PgPanel v-if="pgOpen" :version="pgVersion" @close="pgOpen = false" @toast="showToast" />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
     <PortConflictDialog

@@ -697,6 +697,7 @@ export function writeConfig(kind: ServiceKind, version: string): string | null {
   if (kind === 'nginx') return writeNginxConf()
   if (kind === 'redis') return writeRedisConf(version)
   if (kind === 'mongodb') return writeMongoConf(version)
+  if (kind === 'postgresql') return null
   return ensureMysqlIni(version)
 }
 

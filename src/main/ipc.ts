@@ -58,6 +58,13 @@ import {
 } from './services/api-client'
 import { checkUpdate } from './services/update-check'
 import {
+  createPgDatabase,
+  dropPgDatabase,
+  listTables as listPostgresTables,
+  pgOverview,
+  pgQuery
+} from './services/postgres-admin'
+import {
   listCollections as listMongoCollections,
   listDatabases as listMongoDatabases,
   listDocuments as listMongoDocuments,
@@ -87,7 +94,7 @@ import type {
   SiteTaskInput
 } from '../shared/types'
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql']
 
 function isKind(value: unknown): value is ServiceKind {
   return typeof value === 'string' && (KINDS as string[]).includes(value)
@@ -816,6 +823,33 @@ export function registerIpc(): void {
       )
     }
   )
+
+  ipcMain.handle('pg:overview', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return pgOverview(version)
+  })
+
+  ipcMain.handle('pg:tables', async (_event, version: unknown, db: unknown) => {
+    if (typeof version !== 'string' || typeof db !== 'string') throw new Error('参数错误')
+    return listPostgresTables(version, db)
+  })
+
+  ipcMain.handle('pg:query', async (_event, version: unknown, db: unknown, sql: unknown) => {
+    if (typeof version !== 'string' || typeof db !== 'string' || typeof sql !== 'string') {
+      throw new Error('参数错误')
+    }
+    return pgQuery(version, db, sql)
+  })
+
+  ipcMain.handle('pg:create-database', async (_event, version: unknown, name: unknown) => {
+    if (typeof version !== 'string' || typeof name !== 'string') throw new Error('参数错误')
+    return createPgDatabase(version, name)
+  })
+
+  ipcMain.handle('pg:drop-database', async (_event, version: unknown, name: unknown) => {
+    if (typeof version !== 'string' || typeof name !== 'string') throw new Error('参数错误')
+    return dropPgDatabase(version, name)
+  })
 
   ipcMain.handle('sites:list', () => invoke('site.list'))
 

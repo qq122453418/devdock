@@ -6,13 +6,14 @@ import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
 import { ensureRedisPorts } from './redis-ports'
 import { ensureMongoPorts } from './mongo-ports'
+import { ensurePostgresPorts } from './postgres-ports'
 import { syncGlobalCommands } from './env-path'
 import { catalogFetchedAt, catalogOf, listInstalled, resolveActive } from './runtime-manager'
 import type { AppState, ServiceKind } from '../../shared/types'
 
 /** 主界面 / system.status 共用的完整状态快照 */
 export async function buildState(): Promise<AppState> {
-  const { ports, phpPorts, mysqlPorts, redisPorts, mongoPorts } = getSettings()
+  const { ports, phpPorts, mysqlPorts, redisPorts, mongoPorts, postgresPorts } = getSettings()
   return {
     homeDir,
     runtimeDir,
@@ -23,12 +24,14 @@ export async function buildState(): Promise<AppState> {
     mysqlPorts: { ...mysqlPorts },
     redisPorts: { ...redisPorts },
     mongoPorts: { ...mongoPorts },
+    postgresPorts: { ...postgresPorts },
     active: {
       nginx: resolveActive('nginx'),
       php: resolveActive('php'),
       mysql: resolveActive('mysql'),
       redis: resolveActive('redis'),
-      mongodb: resolveActive('mongodb')
+      mongodb: resolveActive('mongodb'),
+      postgresql: resolveActive('postgresql')
     },
     services: await manager.getStatuses(),
     installed: {
@@ -36,21 +39,24 @@ export async function buildState(): Promise<AppState> {
       php: listInstalled('php'),
       mysql: listInstalled('mysql'),
       redis: listInstalled('redis'),
-      mongodb: listInstalled('mongodb')
+      mongodb: listInstalled('mongodb'),
+      postgresql: listInstalled('postgresql')
     },
     catalog: {
       nginx: catalogOf('nginx'),
       php: catalogOf('php'),
       mysql: catalogOf('mysql'),
       redis: catalogOf('redis'),
-      mongodb: catalogOf('mongodb')
+      mongodb: catalogOf('mongodb'),
+      postgresql: catalogOf('postgresql')
     },
     catalogFetchedAt: {
       nginx: catalogFetchedAt('nginx'),
       php: catalogFetchedAt('php'),
       mysql: catalogFetchedAt('mysql'),
       redis: catalogFetchedAt('redis'),
-      mongodb: catalogFetchedAt('mongodb')
+      mongodb: catalogFetchedAt('mongodb'),
+      postgresql: catalogFetchedAt('postgresql')
     }
   }
 }
@@ -73,6 +79,10 @@ export async function refreshAfterInstall(kind: ServiceKind): Promise<void> {
   }
   if (kind === 'mongodb') {
     await ensureMongoPorts()
+    return
+  }
+  if (kind === 'postgresql') {
+    await ensurePostgresPorts()
     return
   }
   if (kind !== 'php') return

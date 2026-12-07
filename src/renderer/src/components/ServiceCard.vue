@@ -45,7 +45,8 @@ const meta: Record<string, { title: string; sub: string }> = {
   php: { title: 'PHP', sub: 'PHP-CGI / FastCGI' },
   mysql: { title: 'MySQL', sub: '关系型数据库' },
   redis: { title: 'Redis', sub: '缓存 / 键值数据库（第三方 Windows 构建）' },
-  mongodb: { title: 'MongoDB', sub: '文档数据库' }
+  mongodb: { title: 'MongoDB', sub: '文档数据库' },
+  postgresql: { title: 'PostgreSQL', sub: '关系型数据库（EDB 官方 Windows 构建）' }
 }
 
 /** 官方下载页：在线目录只列最新几个，其余版本引导用户自行查找 */
@@ -54,7 +55,8 @@ const OFFICIAL_PAGES: Record<string, string> = {
   php: 'https://windows.php.net/downloads/releases/',
   mysql: 'https://dev.mysql.com/downloads/mysql/',
   redis: 'https://github.com/redis-windows/redis-windows/releases',
-  mongodb: 'https://www.mongodb.com/try/download/community'
+  mongodb: 'https://www.mongodb.com/try/download/community',
+  postgresql: 'https://www.enterprisedb.com/download-postgresql-binaries'
 }
 
 const title = computed(() => meta[props.service.kind]?.title ?? props.service.kind)
@@ -79,6 +81,7 @@ const manualPlaceholder = computed(() => {
   if (kind === 'php') return '输入版本号，如 8.4.28'
   if (kind === 'nginx') return '输入版本号，如 1.30.8'
   if (kind === 'redis') return '输入版本号，如 8.12.0'
+  if (kind === 'postgresql') return '输入版本号，如 17.6.0'
   return '输入版本号，如 8.2.12'
 })
 
@@ -304,7 +307,7 @@ function onAutoStart(event: Event): void {
             </svg>
           </button>
           <button
-            v-if="service.kind === 'mysql' || service.kind === 'mongodb'"
+            v-if="service.kind === 'mysql' || service.kind === 'mongodb' || service.kind === 'postgresql'"
             class="ghost tiny"
             :disabled="busy"
             @click="emit('manage', version)"

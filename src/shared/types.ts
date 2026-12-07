@@ -1,4 +1,4 @@
-export type ServiceKind = 'php' | 'mysql' | 'nginx' | 'redis' | 'mongodb'
+export type ServiceKind = 'php' | 'mysql' | 'nginx' | 'redis' | 'mongodb' | 'postgresql'
 
 export interface CatalogItem {
   version: string
@@ -84,6 +84,15 @@ export interface PhpExtensionsState {
   entries: PhpExtensionEntry[]
 }
 
+/** PostgreSQL 管理面板状态 */
+export interface PgOverview {
+  version: string
+  port: number
+  databases: string[]
+  selected: string
+  tables: string[]
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -94,6 +103,7 @@ export interface AppState {
   mysqlPorts: Record<string, number>
   redisPorts: Record<string, number>
   mongoPorts: Record<string, number>
+  postgresPorts: Record<string, number>
   active: Record<ServiceKind, string>
   services: ServiceStatus[]
   installed: Record<ServiceKind, string[]>
@@ -641,6 +651,7 @@ export interface ReadyTimeoutConfig {
   mysql: number
   redis: number
   mongodb: number
+  postgresql: number
 }
 
 /** 运行阈值：下载、查询、就绪判定、日志与界面轮询 */
@@ -1004,6 +1015,11 @@ export interface DevDockApi {
   phpExtensions(version: string): Promise<PhpExtensionsState>
   phpInstallExtension(version: string, ext: string): Promise<PhpExtensionsState>
   phpRemoveExtension(version: string, ext: string): Promise<PhpExtensionsState>
+  pgOverview(version: string): Promise<PgOverview>
+  pgTables(version: string, db: string): Promise<string[]>
+  pgQuery(version: string, db: string, sql: string): Promise<string>
+  pgCreateDatabase(version: string, name: string): Promise<PgOverview>
+  pgDropDatabase(version: string, name: string): Promise<PgOverview>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

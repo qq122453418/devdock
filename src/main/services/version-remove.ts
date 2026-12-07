@@ -1,6 +1,6 @@
 import { readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { genDir, logsDir, mysqlDataDir, redisDataDir, mongoDataDir } from '../paths'
+import { genDir, logsDir, mysqlDataDir, redisDataDir, mongoDataDir, postgresDataDir } from '../paths'
 import {
   getSettings,
   setActive,
@@ -11,6 +11,7 @@ import {
   setMysqlPorts,
   setPhpConfig,
   setPhpPorts,
+  setPostgresPorts,
   setRedisConfig,
   setRedisPorts
 } from '../store'
@@ -104,6 +105,12 @@ export async function removeVersion(
     delete ports[version]
     setMongoPorts(ports)
     if (options.deleteData) rmSync(mongoDataDir(version), { recursive: true, force: true, maxRetries: 3 })
+  } else if (kind === 'postgresql') {
+    removeFile(join(logsDir, `postgresql-${version}.log`))
+    const ports = { ...settings.postgresPorts }
+    delete ports[version]
+    setPostgresPorts(ports)
+    if (options.deleteData) rmSync(postgresDataDir(version), { recursive: true, force: true, maxRetries: 3 })
   }
 
   if (settings.active[kind] === version) {

@@ -2,6 +2,7 @@ import {
   clearMongoPorts,
   clearMysqlPorts,
   clearPhpPorts,
+  clearPostgresPorts,
   clearRedisPorts,
   getSettings,
   setPort
@@ -26,6 +27,7 @@ import { ensurePhpPorts } from '../services/php-ports'
 import { ensureMysqlPorts } from '../services/mysql-ports'
 import { ensureRedisPorts } from '../services/redis-ports'
 import { ensureMongoPorts } from '../services/mongo-ports'
+import { ensurePostgresPorts } from '../services/postgres-ports'
 import { writeNginxConf, NGINX_PORT } from '../services/config-generator'
 import { syncGlobalCommands } from '../services/env-path'
 import type { ServiceKind } from '../../shared/types'
@@ -34,11 +36,11 @@ import { conflict, invalidArgument, notFound, type CommandDefinition } from './t
 
 const KIND_PROPERTY = {
   type: 'string' as const,
-  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb'],
+  enum: ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql'],
   description: '服务类型'
 }
 
-const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb']
+const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql']
 
 interface KindInput {
   kind: ServiceKind
@@ -355,6 +357,10 @@ export const versionCommands: CommandDefinition<any, any>[] = [
         clearMongoPorts()
         await ensureMongoPorts()
         if (wasRunning) await manager.restart('mongodb')
+      } else if (input.kind === 'postgresql') {
+        clearPostgresPorts()
+        await ensurePostgresPorts()
+        if (wasRunning) await manager.restart('postgresql')
       } else {
         clearMysqlPorts()
         await ensureMysqlPorts()
@@ -375,7 +381,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
       properties: {
         kind: KIND_PROPERTY,
         version: { type: 'string' },
-        deleteData: { type: 'boolean', description: 'MySQL / Redis / MongoDB 一并删除数据目录' }
+        deleteData: { type: 'boolean', description: 'MySQL / Redis / MongoDB / PostgreSQL 一并删除数据目录' }
       },
       required: ['kind', 'version']
     },
