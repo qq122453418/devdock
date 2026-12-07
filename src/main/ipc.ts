@@ -429,6 +429,24 @@ export function registerIpc(): void {
     return invoke('version.setPort', { kind, port })
   })
 
+  ipcMain.handle('port:inspect', async (_event, rawPort: unknown) => {
+    const port = Number(rawPort)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('端口需为 1-65535 之间的整数')
+    }
+    return invoke('port.inspect', { port })
+  })
+
+  ipcMain.handle('port:kill', async (_event, rawPort: unknown, rawPid: unknown) => {
+    const port = Number(rawPort)
+    const pid = Number(rawPid)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('端口需为 1-65535 之间的整数')
+    }
+    if (!Number.isInteger(pid) || pid <= 0) throw new Error('PID 需为正整数')
+    return invoke('port.kill', { port, pid })
+  })
+
   ipcMain.handle('version:import', async (event, kind: unknown) => {
     if (!isKind(kind)) throw new Error('未知服务类型')
     const win = BrowserWindow.fromWebContents(event.sender) ?? undefined

@@ -5,6 +5,7 @@ import ServiceConfigPanel from './components/ServiceConfigPanel.vue'
 import MySqlPanel from './components/MySqlPanel.vue'
 import MongoPanel from './components/MongoPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import PortConflictDialog from './components/PortConflictDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import NodePanel from './components/NodePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
@@ -50,6 +51,13 @@ const busyAll = ref(false)
 const busy = ref<Partial<Record<ServiceKind, boolean>>>({})
 const downloads = ref<Partial<Record<ServiceKind, DownloadProgress>>>({})
 const toast = ref<{ text: string; type: 'ok' | 'err' } | null>(null)
+/** 启动失败且原因是端口被占用时，弹窗提供「结束占用进程 / 改端口」 */
+const portConflict = ref<{
+  kind: ServiceKind
+  port: number
+  message: string
+  retry: () => Promise<void>
+} | null>(null)
 const catalogErrors = ref<Partial<Record<ServiceKind, string>>>({})
 const refreshing = ref<Partial<Record<ServiceKind, boolean>>>({})
 const logKind = ref<ServiceKind>('nginx')
@@ -139,11 +147,30 @@ async function apply(kind: ServiceKind, task: () => Promise<AppState>, message: 
     showToast(message)
     void loadLog()
   } catch (error) {
-    showToast(humanize(error), 'err')
+    const text = humanize(error)
+    const match = text.match(/端口\s*(\d+)/)
+    if (match && /占用/.test(text)) {
+      portConflict.value = {
+        kind,
+        port: Number(match[1]),
+        message: text,
+        retry: () => apply(kind, task, message)
+      }
+      await refresh()
+      return
+    }
+    showToast(text, 'err')
     await refresh()
   } finally {
     busy.value[kind] = false
   }
+}
+
+/** 弹窗里结束进程或改端口后重新执行上一次启动动作 */
+async function retryPortConflict(): Promise<void> {
+  const action = portConflict.value?.retry
+  portConflict.value = null
+  if (action) await action()
 }
 
 const stopService = (kind: ServiceKind): Promise<void> =>
@@ -583,6 +610,15 @@ onBeforeUnmount(() => {
     <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
+    <PortConflictDialog
+      v-if="portConflict"
+      :kind="portConflict.kind"
+      :port="portConflict.port"
+      :message="portConflict.message"
+      @close="portConflict = null"
+      @retry="retryPortConflict"
+      @toast="showToast"
+    />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />
     <AiPanel v-if="aiOpen" @close="aiOpen = false" @toast="showToast" />
     <ApiPanel v-if="apiOpen" @close="apiOpen = false" @toast="showToast" />

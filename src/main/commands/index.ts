@@ -12,6 +12,7 @@ import { jobCommands } from './job'
 import { apiCommands } from './api'
 import { mockCommands } from './mock'
 import { nodeCommands } from './node'
+import { portCommands } from './port'
 
 let registered = false
 
@@ -32,7 +33,8 @@ export function registerAllCommands(): void {
     ...jobCommands,
     ...apiCommands,
     ...mockCommands,
-    ...nodeCommands
+    ...nodeCommands,
+    ...portCommands
   ])
 }
 

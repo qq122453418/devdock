@@ -29,6 +29,15 @@ export interface ServiceStatus {
   instances?: ServiceInstance[]
 }
 
+/** 端口占用检测结果；owner 为空表示端口空闲 */
+export interface PortOwnerInfo {
+  port: number
+  owner: { pid: number; name: string } | null
+  /** 系统关键进程或 DevDock 自身，不可结束 */
+  protected: boolean
+  reason?: string
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -935,6 +944,8 @@ export interface DevDockApi {
   setDefault(kind: ServiceKind, version: string): Promise<AppState>
   removeVersion(kind: ServiceKind, version: string, options?: RemoveVersionOptions): Promise<AppState>
   setPort(kind: ServiceKind, port: number): Promise<AppState>
+  inspectPort(port: number): Promise<PortOwnerInfo>
+  killPortOwner(port: number, pid: number): Promise<PortOwnerInfo>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

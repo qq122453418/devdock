@@ -59,6 +59,8 @@ const api: DevDockApi = {
   removeVersion: (kind: ServiceKind, version: string, options?: RemoveVersionOptions) =>
     ipcRenderer.invoke('version:remove', kind, version, options ?? {}),
   setPort: (kind: ServiceKind, port: number) => ipcRenderer.invoke('config:set-port', kind, port),
+  inspectPort: (port: number) => ipcRenderer.invoke('port:inspect', port),
+  killPortOwner: (port: number, pid: number) => ipcRenderer.invoke('port:kill', port, pid),
   importZip: (kind: ServiceKind) => ipcRenderer.invoke('version:import', kind),
   download: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:download', kind, version),
   refreshCatalog: (kind: ServiceKind) => ipcRenderer.invoke('catalog:refresh', kind),

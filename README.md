@@ -16,6 +16,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 ## 功能
 
 - 运行时：Nginx / PHP / MySQL / Redis / MongoDB 多版本下载、导入、启停、删除；PHP / MySQL / Redis / MongoDB 支持多版本同时运行
+- 端口占用：启动失败时显示占用进程名与 PID，可二次确认结束进程；Nginx 以外的服务可直接改端口后重试（Nginx 固定 80，系统关键进程不允许结束）
 - 在线版本：从官方源获取最新版本，也可输入版本号或导入本地 zip；结果缓存，重启后不用重新获取
 - 站点：多站点、独立 PHP 版本、项目目录与网站子目录分离（如 ThinkPHP / Laravel 的 `public/`）、自定义 index、伪静态与额外 Nginx 配置、自签 HTTPS、hosts 写入与恢复、项目信息
 - Node.js：多版本下载 / 切换 / 删除、`bin/node` 全局命令、npm 镜像一键切换（写入 `%USERPROFILE%\.npmrc`）；站点可记录 Node 版本

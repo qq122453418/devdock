@@ -21,6 +21,8 @@ import { ensureMysqlPorts } from './mysql-ports'
 import { assertMysqlRuntime } from './mysql-runtime'
 import { ensureRedisPorts } from './redis-ports'
 import { ensureMongoPorts } from './mongo-ports'
+import { findPortOwner, processPath } from './port-owner'
+import type { PortOwner } from './port-owner'
 import type { ServiceKind, ServiceStatus } from '../../shared/types'
 
 interface RunningEntry {
@@ -81,19 +83,6 @@ function execFileP(exe: string, args: string[], timeout: number, env?: NodeJS.Pr
   })
 }
 
-function execFileOutput(exe: string, args: string[], timeout: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(exe, args, { timeout, windowsHide: true }, (error, stdout) => {
-      if (error) reject(error)
-      else resolve(stdout)
-    })
-  })
-}
-
-interface PortOwner {
-  pid: number
-  name: string
-}
 
 const SERVICE_PROCESS: Record<ServiceKind, string> = {
   nginx: 'nginx.exe',
@@ -101,32 +90,6 @@ const SERVICE_PROCESS: Record<ServiceKind, string> = {
   mysql: 'mysqld.exe',
   redis: 'redis-server.exe',
   mongodb: 'mongod.exe'
-}
-
-/** 查询监听指定端口的进程 PID 与名称；查不到时返回 null，不阻塞启动流程 */
-async function findPortOwner(port: number): Promise<PortOwner | null> {
-  try {
-    const netstat = await execFileOutput('netstat', ['-ano'], 8000)
-    const line = netstat
-      .split(/\r?\n/)
-      .find((item) => new RegExp(`:${port}\\s`).test(item) && /LISTENING/i.test(item))
-    if (!line) return null
-    const parts = line.trim().split(/\s+/)
-    const pid = Number(parts[parts.length - 1])
-    if (!Number.isInteger(pid) || pid <= 0) return null
-
-    let name = ''
-    try {
-      const csv = await execFileOutput('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], 8000)
-      const match = csv.match(/^"([^"]+)"/)
-      if (match) name = match[1]
-    } catch {
-      // 拿不到进程名时只报 PID
-    }
-    return { pid, name }
-  } catch {
-    return null
-  }
 }
 
 function portConflictMessage(kind: ServiceKind, port: number, owner: PortOwner | null): string {
@@ -139,21 +102,6 @@ function portConflictMessage(kind: ServiceKind, port: number, owner: PortOwner |
     ? `。该进程是 ${SERVICE_PROCESS[kind]}，可能是上次退出残留或其他实例，请先结束它或修改端口`
     : '，请先停止该程序或修改端口'
   return `端口 ${port} 被 ${who} 占用${tail}`
-}
-
-/** 读取进程的可执行文件路径；拿不到时返回空串（如无权限） */
-async function processPath(pid: number): Promise<string> {
-  try {
-    const command = `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`
-    const output = await execFileOutput(
-      'powershell',
-      ['-NoProfile', '-NonInteractive', '-Command', command],
-      8000
-    )
-    return output.trim()
-  } catch {
-    return ''
-  }
 }
 
 /** 从可执行文件路径判断是否属于本应用的 runtime/<kind>/<version>，返回版本号 */
