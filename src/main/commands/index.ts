@@ -11,6 +11,7 @@ import { envCommands } from './env'
 import { jobCommands } from './job'
 import { apiCommands } from './api'
 import { mockCommands } from './mock'
+import { nodeCommands } from './node'
 
 let registered = false
 
@@ -30,7 +31,8 @@ export function registerAllCommands(): void {
     ...envCommands,
     ...jobCommands,
     ...apiCommands,
-    ...mockCommands
+    ...mockCommands,
+    ...nodeCommands
   ])
 }
 

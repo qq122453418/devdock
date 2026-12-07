@@ -23,6 +23,7 @@ import {
 } from './composer'
 import { ensureMysqlIni, myIniPath, phpIniPath, writePhpIni } from './config-generator'
 import { listInstalled, resolveActive, versionDir } from './runtime-manager'
+import { nodeVersionDir, resolveActiveNode } from './node-runtime'
 import type { GlobalCommandInfo, GlobalCommandKind, GlobalCommandsState } from '../../shared/types'
 
 /** 读取当前用户 PATH；输出 base64，避免编码问题 */
@@ -149,12 +150,14 @@ export function commandEntry(kind: GlobalCommandKind): string {
 
 function commandTarget(kind: GlobalCommandKind, version: string): string {
   if (kind === 'composer') return composerBat
+  if (kind === 'node') return nodeVersionDir(version)
   return kind === 'php' ? versionDir('php', version) : join(versionDir('mysql', version), 'bin')
 }
 
 function label(kind: GlobalCommandKind): string {
   if (kind === 'php') return 'PHP'
   if (kind === 'mysql') return 'MySQL'
+  if (kind === 'node') return 'Node'
   return 'Composer'
 }
 
@@ -304,6 +307,7 @@ function expandEntry(entry: string): string {
 const COMMAND_EXECUTABLES: Record<GlobalCommandKind, string[]> = {
   php: ['php.exe'],
   mysql: ['mysql.exe'],
+  node: ['node.exe', 'npm.cmd'],
   // Composer 官方 Windows 包里有 bat / cmd / exe 三种形式
   composer: ['composer.bat', 'composer.cmd', 'composer.exe']
 }
@@ -342,6 +346,15 @@ function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandI
       target: composerBat
     }
   }
+  if (kind === 'node') {
+    const nodeVersion = resolveActiveNode()
+    return {
+      ...base,
+      available: Boolean(nodeVersion),
+      version: nodeVersion,
+      target: nodeVersion ? nodeVersionDir(nodeVersion) : ''
+    }
+  }
   const version = resolveActive(kind)
   return {
     ...base,
@@ -351,8 +364,18 @@ function commandInfo(pathValue: string, kind: GlobalCommandKind): GlobalCommandI
   }
 }
 
-export async function globalCommandsState(): Promise<GlobalCommandsState> {
+/** Node 不在服务卡片里，单独读一次 PATH 返回其入口状态 */
+export async function nodeCommandInfo(): Promise<GlobalCommandInfo> {
   let pathValue = ''
+  try {
+    pathValue = await readUserPath()
+  } catch {
+    pathValue = ''
+  }
+  return commandInfo(pathValue, 'node')
+}
+
+export async function globalCommandsState(): Promise<GlobalCommandsState> {  let pathValue = ''
   let error = ''
   try {
     pathValue = await readUserPath()
@@ -375,7 +398,9 @@ export async function setGlobalCommand(
   kind: GlobalCommandKind,
   enabled: boolean
 ): Promise<GlobalCommandsState> {
-  if (kind !== 'php' && kind !== 'mysql' && kind !== 'composer') throw new Error('未知命令类型')
+  if (kind !== 'php' && kind !== 'mysql' && kind !== 'node' && kind !== 'composer') {
+    throw new Error('未知命令类型')
+  }
   const current = await readUserPath()
   backupUserPath(current)
   const entry = commandEntry(kind)
@@ -387,7 +412,7 @@ export async function setGlobalCommand(
       if (!php) throw new Error('Composer 需要 PHP，请先安装并设置默认 PHP 版本')
       ensureCommandLink('composer', php)
     } else {
-      const version = resolveActive(kind)
+      const version = kind === 'node' ? resolveActiveNode() : resolveActive(kind)
       if (!version) throw new Error(`还没有安装 ${label(kind)}，安装后再开启全局命令`)
       ensureCommandLink(kind, version)
       if (kind === 'php') syncAllPhpCliInis()
@@ -423,7 +448,7 @@ export async function syncGlobalCommands(): Promise<void> {
   } catch {
     return
   }
-  for (const kind of ['php', 'mysql'] as const) {
+  for (const kind of ['php', 'mysql', 'node'] as const) {
     if (!pathHasEntry(pathValue, commandEntry(kind))) {
       try {
         removeCommandLink(kind)
@@ -432,7 +457,7 @@ export async function syncGlobalCommands(): Promise<void> {
       }
       continue
     }
-    const version = resolveActive(kind)
+    const version = kind === 'node' ? resolveActiveNode() : resolveActive(kind)
     if (!version) {
       try {
         removeCommandLink(kind)

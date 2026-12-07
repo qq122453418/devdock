@@ -18,7 +18,8 @@ import {
   openRedisData
 } from './services/redis-config'
 import { cancelDownload } from './services/downloader'
-import { cancelJobsByMeta, onJobProgress, waitJob, type JobRecord } from './services/jobs'
+import { cancelNodeDownload, nodeState, openNodeDir } from './services/node-manager'
+import { cancelJobsByCommand, cancelJobsByMeta, onJobProgress, waitJob, type JobRecord } from './services/jobs'
 import { refreshCatalog } from './services/version-source'
 import { configDir, homeDir, logsDir, runtimeDir, wwwDir } from './paths'
 import { isAutoStartEnabled, setAutoStart } from './services/autostart'
@@ -75,6 +76,7 @@ import type {
   MockHit,
   MockStartInput,
   MockStatus,
+  NodeDownloadProgress,
   ServiceKind,
   SiteInput,
   SiteTaskInput
@@ -132,6 +134,7 @@ function isSiteInput(value: unknown): value is SiteInput {
     typeof input.projectDir === 'string' &&
     (input.publicDir === undefined || typeof input.publicDir === 'string') &&
     typeof input.phpVersion === 'string' &&
+    (input.nodeVersion === undefined || typeof input.nodeVersion === 'string') &&
     (input.indexFiles === undefined || typeof input.indexFiles === 'string') &&
     (input.extraConfig === undefined || typeof input.extraConfig === 'string') &&
     (input.notes === undefined || typeof input.notes === 'string') &&
@@ -192,6 +195,12 @@ async function preferencesState(): Promise<PreferencesState> {
 function broadcastProgress(progress: DownloadProgress): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('download:progress', progress)
+  }
+}
+
+function broadcastNodeProgress(progress: NodeDownloadProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send('node:download-progress', progress)
   }
 }
 
@@ -283,6 +292,20 @@ export function registerIpc(): void {
     if (job.status !== 'running' || job.progress.received === undefined) return
     broadcastProgress({
       kind: kind as ServiceKind,
+      version,
+      received: job.progress.received ?? 0,
+      total: job.progress.total ?? 0,
+      percent: job.progress.percent ?? 0,
+      done: false
+    })
+  })
+
+  onJobProgress((job) => {
+    if (job.command !== 'node.install') return
+    const version = job.meta?.version
+    if (typeof version !== 'string') return
+    if (job.status !== 'running' || job.progress.received === undefined) return
+    broadcastNodeProgress({
       version,
       received: job.progress.received ?? 0,
       total: job.progress.total ?? 0,
@@ -450,6 +473,77 @@ export function registerIpc(): void {
     if (!isKind(kind)) throw new Error('未知服务类型')
     cancelDownload(kind)
     cancelJobsByMeta('kind', kind)
+  })
+
+  ipcMain.handle('node:state', () => nodeState())
+
+  ipcMain.handle('node:refresh-catalog', () => invoke('node.refreshCatalog', {}))
+
+  ipcMain.handle('node:download', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    try {
+      const { job } = await runJob('node.install', { version })
+      broadcastNodeProgress({
+        version,
+        received: job.progress.received ?? 0,
+        total: job.progress.total ?? 0,
+        percent: 100,
+        done: true
+      })
+    } catch (error) {
+      broadcastNodeProgress({
+        version,
+        received: 0,
+        total: 0,
+        percent: 0,
+        done: true,
+        error: error instanceof Error ? error.message : String(error)
+      })
+      throw error
+    }
+    return nodeState()
+  })
+
+  ipcMain.handle('node:cancel', () => {
+    cancelNodeDownload()
+    cancelJobsByCommand('node.install')
+  })
+
+  ipcMain.handle('node:import', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const result = await dialog.showOpenDialog(win!, {
+      title: '选择 Node 安装包',
+      properties: ['openFile'],
+      filters: [{ name: 'Node zip', extensions: ['zip'] }]
+    })
+    if (result.canceled || !result.filePaths.length) return nodeState()
+    await runJob('node.import', { path: result.filePaths[0] })
+    return nodeState()
+  })
+
+  ipcMain.handle('node:remove', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return invoke('node.remove', { version })
+  })
+
+  ipcMain.handle('node:set-default', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return invoke('node.setDefault', { version })
+  })
+
+  ipcMain.handle('node:set-registry', (_event, registry: unknown) => {
+    if (typeof registry !== 'string') throw new Error('参数错误')
+    return invoke('node.setRegistry', { registry })
+  })
+
+  ipcMain.handle('node:set-global', (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') throw new Error('参数错误')
+    return invoke('node.setGlobal', { enabled })
+  })
+
+  ipcMain.handle('node:open-dir', async (_event, version: unknown) => {
+    if (version !== undefined && typeof version !== 'string') throw new Error('参数错误')
+    await openNodeDir(version)
   })
 
   ipcMain.handle('catalog:refresh', async (_event, kind: unknown) => {

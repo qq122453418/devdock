@@ -12,6 +12,7 @@ import type {
   CatalogCache,
   CatalogItem,
   MysqlConfig,
+  NodeCatalogItem,
   PhpConfig,
   RedisConfig,
   ServiceKind,
@@ -56,6 +57,17 @@ export interface Settings {
   catalogCache: Partial<Record<ServiceKind, CatalogCache>>
   /** 上次运行过的版本：自启动时按此恢复，缺失表示还没有记录 */
   lastRunning: Partial<Record<ServiceKind, string[]>>
+  /** 默认 Node 版本 */
+  nodeActive: string
+  /** npm 镜像 registry；空串表示没有由 DevDock 写入 */
+  nodeRegistry: string
+  /** Node 在线目录缓存 */
+  nodeCatalogCache?: NodeCatalogCache
+}
+
+export interface NodeCatalogCache {
+  fetchedAt: number
+  items: NodeCatalogItem[]
 }
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -128,7 +140,9 @@ const DEFAULTS: Settings = {
   },
   config: DEFAULT_CONFIG,
   catalogCache: {},
-  lastRunning: {}
+  lastRunning: {},
+  nodeActive: '',
+  nodeRegistry: ''
 }
 
 let cache: Settings | null = null
@@ -166,7 +180,9 @@ function defaults(): Settings {
     },
     config: normalizeConfig(DEFAULT_CONFIG),
     catalogCache: {},
-    lastRunning: {}
+    lastRunning: {},
+    nodeActive: '',
+    nodeRegistry: ''
   }
 }
 
@@ -230,6 +246,31 @@ function normalizeCatalogCache(raw: unknown): Partial<Record<ServiceKind, Catalo
   return result
 }
 
+/** npm 镜像：只接受 http(s) URL，空串表示没有由 DevDock 写入 */
+function normalizeRegistry(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const text = raw.trim()
+  if (!text) return ''
+  return /^https?:\/\/[^\s]+$/i.test(text) ? text.slice(0, 300) : ''
+}
+
+/** Node 在线目录缓存：合法 semver、LTS 代号或 false、正数时间戳 */
+function normalizeNodeCatalogCache(raw: unknown): NodeCatalogCache | undefined {
+  const entry = raw as { items?: unknown; fetchedAt?: unknown } | undefined
+  if (!entry || !Array.isArray(entry.items)) return undefined
+  const items: NodeCatalogItem[] = entry.items.flatMap((item) => {
+    const record = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+    const version = typeof record.version === 'string' ? record.version.trim().replace(/^v/, '') : ''
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return []
+    const lts = typeof record.lts === 'string' && record.lts.trim() ? record.lts.trim() : false
+    const date = typeof record.date === 'string' ? record.date.trim().slice(0, 40) : undefined
+    return [{ version, lts, date }]
+  })
+  const fetchedAt = Number(entry.fetchedAt)
+  if (!items.length || !Number.isFinite(fetchedAt) || fetchedAt <= 0) return undefined
+  return { items: items.slice(0, 10), fetchedAt }
+}
+
 /** 上次运行版本记录：保留 3 / 4 段版本号；空数组表示明确停止过 */
 function normalizeLastRunning(raw: unknown): Partial<Record<ServiceKind, string[]>> {
   const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -267,6 +308,7 @@ function normalizeSites(raw: unknown): SiteConfig[] {
       publicDir: normalizePublicDir(value.publicDir),
       port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 80,
       phpVersion: typeof value.phpVersion === 'string' ? value.phpVersion : '',
+      nodeVersion: typeof value.nodeVersion === 'string' ? value.nodeVersion.trim() : '',
       indexFiles: normalizeIndexFiles(value.indexFiles, typeof value.phpVersion === 'string' && value.phpVersion !== ''),
       extraConfig: extra || (legacy ? locationBlock(legacy) : ''),
       notes: normalizeNotes(typeof value.notes === 'string' ? value.notes : '').slice(0, 20000),
@@ -493,6 +535,9 @@ export function getSettings(): Settings {
         mysqlPasswords,
         catalogCache: normalizeCatalogCache(raw.catalogCache),
         lastRunning: normalizeLastRunning(raw.lastRunning),
+        nodeActive: typeof raw.nodeActive === 'string' ? raw.nodeActive.trim() : '',
+        nodeRegistry: normalizeRegistry(raw.nodeRegistry),
+        nodeCatalogCache: normalizeNodeCatalogCache(raw.nodeCatalogCache),
         preferences: {
           closeToTray:
             typeof prefs.closeToTray === 'boolean' ? prefs.closeToTray : DEFAULTS.preferences.closeToTray,
@@ -536,6 +581,25 @@ export function setPort(kind: ServiceKind, port: number): void {
 
 export function setActive(kind: ServiceKind, version: string): void {
   getSettings().active[kind] = version
+  persist()
+}
+
+export function setNodeActive(version: string): void {
+  getSettings().nodeActive = version
+  persist()
+}
+
+export function setNodeRegistry(registry: string): void {
+  getSettings().nodeRegistry = normalizeRegistry(registry)
+  persist()
+}
+
+export function getNodeCatalogCache(): NodeCatalogCache | undefined {
+  return getSettings().nodeCatalogCache
+}
+
+export function setNodeCatalogCache(items: NodeCatalogItem[], fetchedAt: number): void {
+  getSettings().nodeCatalogCache = { items: items.slice(0, 10), fetchedAt }
   persist()
 }
 

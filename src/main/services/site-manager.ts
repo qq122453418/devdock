@@ -27,6 +27,7 @@ import {
 } from './sync-manager'
 import { defaultSyncConfig, normalizeSyncConfig } from '../../shared/sync'
 import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, parsePublicDir, siteDocumentRoot } from '../../shared/site'
+import { listInstalledNode } from './node-runtime'
 import { normalizeNotes } from '../../shared/notes'
 import { restartSiteQueues, stopSiteTasks } from './task-manager'
 import type { HostsStatus, SiteConfig, SiteInput, SitesState } from '../../shared/types'
@@ -285,6 +286,10 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
   if (phpVersion && !listInstalled('php').includes(phpVersion)) {
     throw new Error(`PHP ${phpVersion} 尚未安装`)
   }
+  const nodeVersion = (input.nodeVersion ?? '').trim()
+  if (nodeVersion && !listInstalledNode().includes(nodeVersion)) {
+    throw new Error(`Node ${nodeVersion} 尚未安装`)
+  }
 
   const indexFiles = normalizeIndexFiles(input.indexFiles, Boolean(phpVersion))
   const extraConfig = normalizeExtraConfig(input.extraConfig)
@@ -308,6 +313,7 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
     publicDir,
     port,
     phpVersion,
+    nodeVersion,
     indexFiles,
     extraConfig,
     notes,

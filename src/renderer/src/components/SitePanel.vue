@@ -15,6 +15,7 @@ const emit = defineEmits<{
 
 const state = ref<SitesState | null>(null)
 const phpVersions = ref<string[]>([])
+const nodeVersions = ref<string[]>([])
 const wwwDir = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -44,6 +45,7 @@ const form = ref({
   publicDir: '',
   portText: '80',
   phpVersion: '',
+  nodeVersion: '',
   indexFiles: defaultIndexFiles(false),
   extraConfig: presetBlock('none'),
   notes: '',
@@ -224,6 +226,15 @@ async function loadPhp(): Promise<void> {
   }
 }
 
+async function loadNode(): Promise<void> {
+  try {
+    const node = await window.api.nodeState()
+    nodeVersions.value = node.versions.map((item) => item.version)
+  } catch {
+    // Node 状态读取失败时站点表单仍可用，只是不显示可选版本
+  }
+}
+
 async function action(task: () => Promise<SitesState>, success: string): Promise<boolean> {
   error.value = ''
   busy.value = true
@@ -249,6 +260,7 @@ function resetForm(): void {
     publicDir: '',
     portText: '80',
     phpVersion: firstPhp,
+    nodeVersion: '',
     indexFiles: defaultIndexFiles(Boolean(firstPhp)),
     extraConfig: presetBlock('none'),
     notes: '',
@@ -285,6 +297,7 @@ function startEdit(id: string): void {
     publicDir: site.publicDir,
     portText: String(site.port),
     phpVersion: site.phpVersion,
+    nodeVersion: site.nodeVersion ?? '',
     indexFiles: site.indexFiles || defaultIndexFiles(Boolean(site.phpVersion)),
     extraConfig: site.extraConfig ?? '',
     notes: site.notes ?? '',
@@ -326,6 +339,7 @@ async function submit(): Promise<void> {
     projectDir: form.value.projectDir.trim(),
     publicDir: form.value.publicDir.trim(),
     phpVersion: form.value.phpVersion,
+    nodeVersion: form.value.nodeVersion,
     indexFiles: form.value.indexFiles,
     extraConfig: form.value.extraConfig,
     notes: notesRef.value?.innerHTML ?? form.value.notes,
@@ -489,6 +503,7 @@ async function copyHosts(): Promise<void> {
 onMounted(async () => {
   await load()
   await loadPhp()
+  await loadNode()
 })
 </script>
 
@@ -558,6 +573,13 @@ onMounted(async () => {
               <select v-model="form.phpVersion" @change="onPhpVersionChange">
                 <option value="">不使用 PHP（纯静态）</option>
                 <option v-for="version in phpVersions" :key="version" :value="version">{{ version }}</option>
+              </select>
+            </label>
+            <label>
+              Node 版本（可选，仅记录）
+              <select v-model="form.nodeVersion">
+                <option value="">不绑定</option>
+                <option v-for="version in nodeVersions" :key="version" :value="version">{{ version }}</option>
               </select>
             </label>
             <label>
@@ -697,6 +719,10 @@ onMounted(async () => {
                     <div class="detail-item">
                       <span class="detail-label">网站子目录</span>
                       <span>{{ site.publicDir || '（项目目录本身）' }}</span>
+                    </div>
+                    <div v-if="site.nodeVersion" class="detail-item">
+                      <span class="detail-label">Node 版本</span>
+                      <span>{{ site.nodeVersion }}</span>
                     </div>
                     <div class="detail-item">
                       <span class="detail-label">index 文件</span>

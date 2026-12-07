@@ -415,6 +415,7 @@ function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<str
   const port = numberFlag(args, 'port')
   if (port !== undefined) next.port = port
   if (flag(args, 'php') !== undefined) next.phpVersion = flag(args, 'php')
+  if (flag(args, 'node') !== undefined) next.nodeVersion = flag(args, 'node')
   if (flag(args, 'index') !== undefined) next.indexFiles = flag(args, 'index')
   if (flag(args, 'nginx') !== undefined) next.extraConfig = flag(args, 'nginx')
   if (flag(args, 'notes') !== undefined) next.notes = flag(args, 'notes')
@@ -428,6 +429,7 @@ function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<str
   next.publicDir = next.publicDir ?? ''
   next.port = next.port ?? 80
   next.phpVersion = next.phpVersion ?? ''
+  next.nodeVersion = next.nodeVersion ?? ''
   next.ssl = next.ssl === true
   return next
 }
@@ -659,6 +661,7 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
                 publicDir: site.publicDir,
                 port: site.port,
                 phpVersion: site.phpVersion,
+                nodeVersion: site.nodeVersion,
                 indexFiles: site.indexFiles,
                 extraConfig: site.extraConfig,
                 notes: site.notes,
@@ -867,6 +870,55 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
       }
       throw new Error(
         '用法：devdock env <status|enable|disable|install-composer|uninstall-composer> [php|mysql|composer]'
+      )
+    }
+    case 'node': {
+      const action = sub ?? 'list'
+      if (action === 'list' || action === 'state') return { command: 'node.state', params: {} }
+      if (action === 'catalog') {
+        return { command: args.boolean.has('refresh') ? 'node.refreshCatalog' : 'node.state', params: {} }
+      }
+      if (action === 'install') {
+        return {
+          command: 'node.install',
+          params: {
+            version: required(args.words[2] ?? flag(args, 'version'), '缺少 Node 版本，例如 22.12.0')
+          }
+        }
+      }
+      if (action === 'import') {
+        return {
+          command: 'node.import',
+          params: {
+            path: required(args.words[2] ?? flag(args, 'path'), '缺少 zip 安装包路径'),
+            version: flag(args, 'version')
+          }
+        }
+      }
+      if (action === 'remove') {
+        return {
+          command: 'node.remove',
+          params: { version: required(args.words[2], '缺少要删除的 Node 版本') }
+        }
+      }
+      if (action === 'default' || action === 'use') {
+        return {
+          command: 'node.setDefault',
+          params: { version: required(args.words[2], '缺少要设为默认的 Node 版本') }
+        }
+      }
+      if (action === 'registry') {
+        const registry = args.words[2] ?? flag(args, 'url')
+        if (!registry) return { command: 'node.state', params: {} }
+        return { command: 'node.setRegistry', params: { registry } }
+      }
+      if (action === 'global') {
+        const value = args.words[2]
+        if (value !== 'on' && value !== 'off') throw new Error('用法：devdock node global on|off')
+        return { command: 'node.setGlobal', params: { enabled: value === 'on' } }
+      }
+      throw new Error(
+        '用法：devdock node <list|catalog [--refresh]|install <版本>|import <zip>|remove <版本>|default <版本>|registry [url]|global on|off>'
       )
     }
     case 'api': {
@@ -1256,7 +1308,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   version set-port <kind> <port>
   version remove <kind> <version> --confirm <version> [--delete-data]
   site list|get|create|update|remove
-  site 表单参数：--name --domain --project-dir --public-dir --php --port --index --nginx --notes --ssl
+  site 表单参数：--name --domain --project-dir --public-dir --php --node --port --index --nginx --notes --ssl
   site hosts apply|restore|preview
   site sync <站点> on|off
   task list [站点] | task add --site <站点> --kind cron|queue --name <名称> --command <PHP 参数>
@@ -1275,6 +1327,10 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   db create-account --user u --password p --database 库 [--read-only]
   db drop-account --user u [--host localhost] --confirm u@localhost
   log read <nginx|php|mysql|redis> [--lines 200]
+  node list | node catalog [--refresh]
+  node install <版本> | node import <zip> [--version x.y.z]
+  node default <版本> | node remove <版本> --confirm <版本>
+  node registry [url] | node global on|off
   api list
   api get <请求 id|名称> [--collection 集合]
   api send <请求 id|名称|URL> [--env 环境] [--var k=v] [--method GET] [--header "K: V"] [--query k=v] [--body 文本] [--bearer token]

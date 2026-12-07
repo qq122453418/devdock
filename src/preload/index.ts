@@ -27,6 +27,7 @@ import type {
   MockStartInput,
   MockStatus,
   MysqlConfig,
+  NodeDownloadProgress,
   OpenTarget,
   PhpConfig,
   PhpIniCompleteResult,
@@ -87,6 +88,22 @@ const api: DevDockApi = {
     const handler = (_event: Electron.IpcRendererEvent, progress: DownloadProgress): void => cb(progress)
     ipcRenderer.on('download:progress', handler)
     return () => ipcRenderer.removeListener('download:progress', handler)
+  },
+  nodeState: () => ipcRenderer.invoke('node:state'),
+  nodeRefreshCatalog: () => ipcRenderer.invoke('node:refresh-catalog'),
+  nodeDownload: (version: string) => ipcRenderer.invoke('node:download', version),
+  nodeCancel: () => ipcRenderer.invoke('node:cancel'),
+  nodeImportZip: () => ipcRenderer.invoke('node:import'),
+  nodeRemove: (version: string) => ipcRenderer.invoke('node:remove', version),
+  nodeSetDefault: (version: string) => ipcRenderer.invoke('node:set-default', version),
+  nodeSetRegistry: (registry: string) => ipcRenderer.invoke('node:set-registry', registry),
+  nodeSetGlobal: (enabled: boolean) => ipcRenderer.invoke('node:set-global', enabled),
+  nodeOpenDir: (version?: string) => ipcRenderer.invoke('node:open-dir', version),
+  onNodeDownload: (cb: (progress: NodeDownloadProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: NodeDownloadProgress): void =>
+      cb(progress)
+    ipcRenderer.on('node:download-progress', handler)
+    return () => ipcRenderer.removeListener('node:download-progress', handler)
   },
   mysqlOverview: () => ipcRenderer.invoke('mysql:overview'),
   mysqlSelect: (version: string) => ipcRenderer.invoke('mysql:select', version),

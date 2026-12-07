@@ -186,6 +186,13 @@ export function cancelJobsByMeta(key: string, value: unknown): void {
   }
 }
 
+/** 按命令名取消运行中的任务（例如 node.install 没有唯一 meta） */
+export function cancelJobsByCommand(command: string): void {
+  for (const job of jobs.values()) {
+    if (job.status === 'running' && job.command === command) cancelJob(job.id)
+  }
+}
+
 export function waitJob(id: string): Promise<JobRecord> {
   const job = jobs.get(id)
   if (!job) return Promise.reject(new Error(`任务不存在：${id}`))

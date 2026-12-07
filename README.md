@@ -18,6 +18,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - 运行时：Nginx / PHP / MySQL / Redis / MongoDB 多版本下载、导入、启停、删除；PHP / MySQL / Redis / MongoDB 支持多版本同时运行
 - 在线版本：从官方源获取最新版本，也可输入版本号或导入本地 zip；结果缓存，重启后不用重新获取
 - 站点：多站点、独立 PHP 版本、项目目录与网站子目录分离（如 ThinkPHP / Laravel 的 `public/`）、自定义 index、伪静态与额外 Nginx 配置、自签 HTTPS、hosts 写入与恢复、项目信息
+- Node.js：多版本下载 / 切换 / 删除、`bin/node` 全局命令、npm 镜像一键切换（写入 `%USERPROFILE%\.npmrc`）；站点可记录 Node 版本
 - MySQL：root 密码、账号授权、库表浏览、SQL 执行、导入导出、错误日志与慢查询
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
 - 开发同步：BrowserSync 监听站点项目目录自动刷新，可配置端口、访问路径与局域网
@@ -25,7 +26,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - 接口调试：集合 / 目录 / 请求三级管理，支持拖动排序、跨目录移动与一键克隆；环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；脚本与请求体使用 Monaco 编辑器，带语法高亮、错误提示与 DevDock 脚本 API 补全；请求说明与示例可直接渲染成接口文档并导出 Markdown
 - 接口 Mock：基于集合里请求的示例响应起本地 Mock 服务，调用方把 `baseURL` 指向 Mock 端口即可联调；支持 `{id}` / `:id` 路径参数、`__status` / `__delay` / `__example` 覆盖、CORS 与命中日志，CLI / MCP 可启停
 - 配置：PHP / MySQL / Redis 按版本配置并生成 ini / my.ini / redis.conf / mongod.conf，手改内容保留
-- 全局命令：把 `php` / `mysql` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键安装 / 升级 / 卸载，优先跟随终端 PATH 中的 PHP
+- 全局命令：把 `php` / `mysql` / `node` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键安装 / 升级 / 卸载，优先跟随终端 PATH 中的 PHP
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
 - 更新提示：启动时检查 Gitee 最新版本，有新版本时在版本号旁显示提示，点击打开发布页
 - 命令行与 AI：本地控制服务、CLI、MCP 接入

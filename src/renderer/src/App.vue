@@ -6,6 +6,7 @@ import MySqlPanel from './components/MySqlPanel.vue'
 import MongoPanel from './components/MongoPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import SitePanel from './components/SitePanel.vue'
+import NodePanel from './components/NodePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
 const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
@@ -34,6 +35,7 @@ const aiOpen = ref(false)
 const apiOpen = ref(false)
 const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
+const nodeOpen = ref(false)
 const mongoOpen = ref(false)
 const siteOpen = ref(false)
 const configOpen = ref(false)
@@ -488,6 +490,7 @@ onBeforeUnmount(() => {
         <button @click="apiOpen = true">接口调试</button>
         <button @click="siteOpen = true">站点管理</button>
         <button @click="mysqlOpen = true">MySQL 管理</button>
+        <button @click="nodeOpen = true">Node 管理</button>
         <button @click="openPath('home')">根目录</button>
       </div>
     </header>
@@ -577,6 +580,7 @@ onBeforeUnmount(() => {
       @config="applyConfig"
     />
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
+    <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />

@@ -181,6 +181,8 @@ export interface SiteConfig {
   port: number
   /** 站点 PHP 版本；空字符串表示纯静态，不接 PHP */
   phpVersion: string
+  /** 绑定的 Node 版本；空串表示不绑定（首版只记录，不参与任务执行） */
+  nodeVersion: string
   /** index 文件顺序，空格分隔；缺省按 PHP / 纯静态取默认 */
   indexFiles: string
   /** 写入该站点 server {} 内的 Nginx 配置（location /、额外 location、header 等） */
@@ -199,6 +201,7 @@ export interface SiteInput {
   publicDir?: string
   port: number
   phpVersion: string
+  nodeVersion?: string
   indexFiles?: string
   extraConfig?: string
   notes?: string
@@ -306,7 +309,42 @@ export interface PreferencesState extends AppPreferences {
   controlPortActive: number
 }
 
-export type GlobalCommandKind = 'php' | 'mysql' | 'composer'
+export type GlobalCommandKind = 'php' | 'mysql' | 'node' | 'composer'
+
+/** Node 在线目录项；lts 为 LTS 代号（如 Jod），false 表示 Current */
+export interface NodeCatalogItem {
+  version: string
+  lts: string | false
+  date?: string
+}
+
+export interface NodeVersionState {
+  version: string
+  lts: string | false
+  active: boolean
+}
+
+/** Node 管理状态：版本 / 目录 / npm 镜像 / 全局命令 */
+export interface NodeState {
+  active: string
+  versions: NodeVersionState[]
+  catalog: NodeCatalogItem[]
+  catalogFetchedAt: number
+  /** 当前 .npmrc 中的 registry；未设置时为官方默认 */
+  registry: string
+  registryFile: string
+  command: GlobalCommandInfo
+  portable: boolean
+}
+
+export interface NodeDownloadProgress {
+  version: string
+  received: number
+  total: number
+  percent: number
+  done: boolean
+  error?: string
+}
 
 /** 某个服务的全局命令状态（写入当前用户 PATH） */
 export interface GlobalCommandInfo {
@@ -917,6 +955,17 @@ export interface DevDockApi {
   redisOpenConf(version: string): Promise<void>
   redisOpenData(version: string): Promise<void>
   onDownload(cb: (p: DownloadProgress) => void): () => void
+  nodeState(): Promise<NodeState>
+  nodeRefreshCatalog(): Promise<NodeState>
+  nodeDownload(version: string): Promise<NodeState>
+  nodeCancel(): Promise<void>
+  nodeImportZip(): Promise<NodeState>
+  nodeRemove(version: string): Promise<NodeState>
+  nodeSetDefault(version: string): Promise<NodeState>
+  nodeSetRegistry(registry: string): Promise<NodeState>
+  nodeSetGlobal(enabled: boolean): Promise<NodeState>
+  nodeOpenDir(version?: string): Promise<void>
+  onNodeDownload(cb: (p: NodeDownloadProgress) => void): () => void
   mysqlOverview(): Promise<MysqlOverview>
   mysqlSelect(version: string): Promise<MysqlOverview>
   mysqlSetRootPassword(currentPassword: string, newPassword: string): Promise<void>

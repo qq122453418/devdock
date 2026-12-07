@@ -15,6 +15,8 @@ export const homeDir =
   process.env.DEVDOCK_HOME?.trim() ||
   (portableDir ? join(portableDir, 'DevDock-Data') : join(appData, 'DevDock'))
 export const runtimeDir = join(homeDir, 'runtime')
+/** Node.js 版本目录：runtime/node/<version> */
+export const nodeRuntimeDir = join(runtimeDir, 'node')
 export const wwwDir = join(homeDir, 'www')
 export const logsDir = join(homeDir, 'logs')
 export const configDir = join(homeDir, 'config')
