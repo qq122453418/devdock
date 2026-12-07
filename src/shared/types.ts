@@ -55,6 +55,17 @@ export interface CertReissueResult {
   error?: string
 }
 
+/** 本地邮件服务（Mailpit）状态 */
+export interface MailpitState {
+  installed: boolean
+  running: boolean
+  pid?: number
+  smtpPort: number
+  uiPort: number
+  url: string
+  version: string
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -967,6 +978,11 @@ export interface DevDockApi {
   certInstall(): Promise<CertState>
   certTrust(): Promise<CertState>
   certReissue(): Promise<CertReissueResult[]>
+  mailpitState(): Promise<MailpitState>
+  mailpitInstall(): Promise<MailpitState>
+  mailpitStart(): Promise<MailpitState>
+  mailpitStop(): Promise<MailpitState>
+  mailpitSetPorts(smtpPort: number, uiPort: number): Promise<MailpitState>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

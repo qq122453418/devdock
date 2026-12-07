@@ -63,6 +63,13 @@ export interface Settings {
   nodeRegistry: string
   /** Node 在线目录缓存 */
   nodeCatalogCache?: NodeCatalogCache
+  /** 本地邮件服务（Mailpit）端口 */
+  mailpit: MailpitPorts
+}
+
+export interface MailpitPorts {
+  smtpPort: number
+  uiPort: number
 }
 
 export interface NodeCatalogCache {
@@ -142,7 +149,8 @@ const DEFAULTS: Settings = {
   catalogCache: {},
   lastRunning: {},
   nodeActive: '',
-  nodeRegistry: ''
+  nodeRegistry: '',
+  mailpit: { smtpPort: 1025, uiPort: 8025 }
 }
 
 let cache: Settings | null = null
@@ -182,7 +190,8 @@ function defaults(): Settings {
     catalogCache: {},
     lastRunning: {},
     nodeActive: '',
-    nodeRegistry: ''
+    nodeRegistry: '',
+    mailpit: { ...DEFAULTS.mailpit }
   }
 }
 
@@ -538,6 +547,7 @@ export function getSettings(): Settings {
         nodeActive: typeof raw.nodeActive === 'string' ? raw.nodeActive.trim() : '',
         nodeRegistry: normalizeRegistry(raw.nodeRegistry),
         nodeCatalogCache: normalizeNodeCatalogCache(raw.nodeCatalogCache),
+        mailpit: normalizeMailpit(raw.mailpit),
         preferences: {
           closeToTray:
             typeof prefs.closeToTray === 'boolean' ? prefs.closeToTray : DEFAULTS.preferences.closeToTray,
@@ -572,6 +582,20 @@ export function getSettings(): Settings {
 
 function persist(): void {
   writeFileSync(settingsFile, JSON.stringify(cache, null, 2), 'utf8')
+}
+
+function normalizeMailpit(raw: unknown): MailpitPorts {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const smtpPort = pickNumber(value.smtpPort, DEFAULTS.mailpit.smtpPort, 1, 65535)
+  let uiPort = pickNumber(value.uiPort, DEFAULTS.mailpit.uiPort, 1, 65535)
+  if (uiPort === smtpPort) uiPort = smtpPort === 65535 ? smtpPort - 1 : smtpPort + 1
+  return { smtpPort, uiPort }
+}
+
+export function setMailpitPorts(patch: Partial<MailpitPorts>): void {
+  const current = getSettings()
+  current.mailpit = normalizeMailpit({ ...current.mailpit, ...patch })
+  persist()
 }
 
 export function setPort(kind: ServiceKind, port: number): void {

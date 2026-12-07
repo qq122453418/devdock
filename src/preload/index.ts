@@ -65,6 +65,12 @@ const api: DevDockApi = {
   certInstall: () => ipcRenderer.invoke('cert:install'),
   certTrust: () => ipcRenderer.invoke('cert:trust'),
   certReissue: () => ipcRenderer.invoke('cert:reissue'),
+  mailpitState: () => ipcRenderer.invoke('mailpit:state'),
+  mailpitInstall: () => ipcRenderer.invoke('mailpit:install'),
+  mailpitStart: () => ipcRenderer.invoke('mailpit:start'),
+  mailpitStop: () => ipcRenderer.invoke('mailpit:stop'),
+  mailpitSetPorts: (smtpPort: number, uiPort: number) =>
+    ipcRenderer.invoke('mailpit:set-ports', smtpPort, uiPort),
   importZip: (kind: ServiceKind) => ipcRenderer.invoke('version:import', kind),
   download: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:download', kind, version),
   refreshCatalog: (kind: ServiceKind) => ipcRenderer.invoke('catalog:refresh', kind),

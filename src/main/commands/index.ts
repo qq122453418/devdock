@@ -14,6 +14,7 @@ import { mockCommands } from './mock'
 import { nodeCommands } from './node'
 import { portCommands } from './port'
 import { certCommands } from './cert'
+import { mailpitCommands } from './mailpit'
 
 let registered = false
 
@@ -36,7 +37,8 @@ export function registerAllCommands(): void {
     ...mockCommands,
     ...nodeCommands,
     ...portCommands,
-    ...certCommands
+    ...certCommands,
+    ...mailpitCommands
   ])
 }
 

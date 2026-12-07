@@ -12,6 +12,7 @@ import { ensureMysqlPorts } from './services/mysql-ports'
 import { ensureRedisPorts } from './services/redis-ports'
 import { syncGlobalCommands } from './services/env-path'
 import { stopAllSyncs } from './services/sync-manager'
+import { stopMailpitSync } from './services/mailpit'
 import {
   cleanupStaleQueues,
   startAutoTasks,
@@ -169,7 +170,10 @@ function createTray(): void {
       click: () => {
         void stopAllTasks()
           .then(() => manager.stopAll())
-          .then(() => setLastRunning(manager.runningVersions()))
+          .then(() => {
+            stopMailpitSync()
+            setLastRunning(manager.runningVersions())
+          })
       }
     },
     { type: 'separator' },
@@ -236,6 +240,7 @@ if (!app.requestSingleInstanceLock()) {
     cancelAllJobs()
     stopAllSyncs()
     stopScheduler()
+    stopMailpitSync()
     void stopAllTasks().finally(() => {
       manager.stopAll().finally(() => app.quit())
     })

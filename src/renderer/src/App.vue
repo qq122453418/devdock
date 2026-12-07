@@ -8,6 +8,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import PortConflictDialog from './components/PortConflictDialog.vue'
 import SitePanel from './components/SitePanel.vue'
 import NodePanel from './components/NodePanel.vue'
+import MailpitPanel from './components/MailpitPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
 const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
@@ -37,6 +38,7 @@ const apiOpen = ref(false)
 const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
 const nodeOpen = ref(false)
+const mailpitOpen = ref(false)
 const mongoOpen = ref(false)
 const siteOpen = ref(false)
 const configOpen = ref(false)
@@ -518,6 +520,7 @@ onBeforeUnmount(() => {
         <button @click="siteOpen = true">站点管理</button>
         <button @click="mysqlOpen = true">MySQL 管理</button>
         <button @click="nodeOpen = true">Node 管理</button>
+        <button @click="mailpitOpen = true">本地邮件</button>
         <button @click="openPath('home')">根目录</button>
       </div>
     </header>
@@ -608,6 +611,7 @@ onBeforeUnmount(() => {
     />
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
     <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
+    <MailpitPanel v-if="mailpitOpen" @close="mailpitOpen = false" @toast="showToast" />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
     <PortConflictDialog

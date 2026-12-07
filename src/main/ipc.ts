@@ -452,6 +452,24 @@ export function registerIpc(): void {
   ipcMain.handle('cert:trust', () => invoke('cert.trust'))
   ipcMain.handle('cert:reissue', () => invoke('cert.reissue'))
 
+  ipcMain.handle('mailpit:state', () => invoke('mailpit.state'))
+  ipcMain.handle('mailpit:install', () => invoke('mailpit.install'))
+  ipcMain.handle('mailpit:start', () => invoke('mailpit.start'))
+  ipcMain.handle('mailpit:stop', () => invoke('mailpit.stop'))
+  ipcMain.handle(
+    'mailpit:set-ports',
+    async (_event, rawSmtp: unknown, rawUi: unknown) => {
+      const smtpPort = Number(rawSmtp)
+      const uiPort = Number(rawUi)
+      for (const port of [smtpPort, uiPort]) {
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          throw new Error('端口需为 1-65535 之间的整数')
+        }
+      }
+      return invoke('mailpit.setPorts', { smtpPort, uiPort })
+    }
+  )
+
   ipcMain.handle('version:import', async (event, kind: unknown) => {
     if (!isKind(kind)) throw new Error('未知服务类型')
     const win = BrowserWindow.fromWebContents(event.sender) ?? undefined
