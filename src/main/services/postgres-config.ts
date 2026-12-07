@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { shell } from 'electron'
 import { getPgConfig, normalizePgConfig, setPgConfig } from '../store'
@@ -108,10 +109,38 @@ export function savePgConfig(version: string, raw: unknown): PgConfigState {
   return pgConfigState(version)
 }
 
+function spawnNotepad(file: string): void {
+  const child = spawn('notepad.exe', [file], { detached: true, stdio: 'ignore' })
+  child.unref()
+}
+
+/** Windows 是否给 .conf 配了打开方式（用户选择或 HKCR 扩展关联） */
+function hasConfHandler(): boolean {
+  const query = (args: string[]): string => {
+    const result = spawnSync('reg', args, { windowsHide: true, encoding: 'utf8', timeout: 8000 })
+    return result.status === 0 ? `${result.stdout || ''}` : ''
+  }
+  const choice = query([
+    'query',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.conf\\UserChoice',
+    '/v',
+    'ProgId'
+  ])
+  if (/ProgId\s+REG_SZ\s+\S+/.test(choice)) return true
+  const extension = query(['query', 'HKCR\\.conf', '/ve'])
+  return /REG_SZ\s+\S+/.test(extension)
+}
+
 export async function openPgConf(version: string): Promise<void> {
   const file = pgConfPath(version)
   if (!existsSync(file)) {
     throw new Error('数据目录尚未初始化：先启动一次 PostgreSQL，再打开 postgresql.conf')
   }
-  await shell.openPath(file)
+  // 没有关联程序时 shell.openPath 会弹系统「打开方式」选择框，直接退回记事本更符合预期
+  if (!hasConfHandler()) {
+    spawnNotepad(file)
+    return
+  }
+  const failure = await shell.openPath(file)
+  if (failure) spawnNotepad(file)
 }
