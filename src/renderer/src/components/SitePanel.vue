@@ -313,7 +313,8 @@ async function submit(): Promise<void> {
     error.value = '至少填写一个域名'
     return
   }
-  const port = Number(form.value.portText.trim())
+  // 端口输入框是 type="number"，Vue 会把 v-model 值转成数字，这里统一按字符串处理
+  const port = Number(String(form.value.portText).trim())
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     error.value = '端口需为 1-65535 之间的整数（默认 80）'
     return
