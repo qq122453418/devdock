@@ -40,7 +40,8 @@ const syncPortHint = computed(() => {
 const form = ref({
   name: '',
   domainsText: '',
-  root: '',
+  projectDir: '',
+  publicDir: '',
   portText: '80',
   phpVersion: '',
   indexFiles: defaultIndexFiles(false),
@@ -155,7 +156,7 @@ function insertSnippet(): void {
   snippet.value = ''
 }
 
-/** 列表里默认只显示关键列，根目录 / index / HTTPS / Nginx 配置点开再看 */
+/** 列表里默认只显示关键列，项目目录 / index / HTTPS / Nginx 配置点开再看 */
 const expandedId = ref('')
 
 function toggleDetail(id: string): void {
@@ -176,7 +177,7 @@ const filteredSites = computed(() => {
   const sites = state.value?.sites ?? []
   if (!keyword) return sites
   return sites.filter((site) =>
-    [site.name, site.root, site.phpVersion, ...site.domains].some((value) =>
+    [site.name, site.projectDir, site.publicDir, site.phpVersion, ...site.domains].some((value) =>
       value.toLowerCase().includes(keyword)
     )
   )
@@ -244,7 +245,8 @@ function resetForm(): void {
   form.value = {
     name: '',
     domainsText: '',
-    root: '',
+    projectDir: '',
+    publicDir: '',
     portText: '80',
     phpVersion: firstPhp,
     indexFiles: defaultIndexFiles(Boolean(firstPhp)),
@@ -279,7 +281,8 @@ function startEdit(id: string): void {
   form.value = {
     name: site.name,
     domainsText: site.domains.join(', '),
-    root: site.root,
+    projectDir: site.projectDir,
+    publicDir: site.publicDir,
     portText: String(site.port),
     phpVersion: site.phpVersion,
     indexFiles: site.indexFiles || defaultIndexFiles(Boolean(site.phpVersion)),
@@ -292,10 +295,10 @@ function startEdit(id: string): void {
   setNotesHtml(site.notes ?? '')
 }
 
-async function pickRoot(): Promise<void> {
+async function pickProjectDir(): Promise<void> {
   try {
     const picked = await window.api.sitesPickRoot()
-    if (picked) form.value.root = picked
+    if (picked) form.value.projectDir = picked
   } catch (err) {
     error.value = humanize(err)
   }
@@ -319,7 +322,8 @@ async function submit(): Promise<void> {
     id: editingId.value || undefined,
     name: form.value.name.trim(),
     domains,
-    root: form.value.root.trim(),
+    projectDir: form.value.projectDir.trim(),
+    publicDir: form.value.publicDir.trim(),
     phpVersion: form.value.phpVersion,
     indexFiles: form.value.indexFiles,
     extraConfig: form.value.extraConfig,
@@ -370,7 +374,7 @@ function hostOf(url: string): string {
   return url.replace(/^https?:\/\//, '')
 }
 
-/** 开启 / 关闭站点的开发同步（BrowserSync 代理站点、监听根目录） */
+/** 开启 / 关闭站点的开发同步（BrowserSync 代理站点、监听项目目录） */
 async function toggleSync(id: string, event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const enabled = input.checked
@@ -412,7 +416,7 @@ function openSyncConfig(id: string): void {
   if (!site) return
   syncFormSiteId.value = id
   syncFormSiteName.value = site.name
-  syncFormRoot.value = site.root
+  syncFormRoot.value = site.projectDir
   syncForm.value = normalizeSyncConfig(site.syncConfig)
   syncError.value = ''
   if (!syncForm.value.watchFiles.length) syncForm.value.watchFiles = ['']
@@ -534,11 +538,15 @@ onMounted(async () => {
               />
             </label>
             <label class="wide">
-              根目录
+              项目目录
               <span class="row-inline">
-                <input v-model="form.root" :placeholder="`留空自动创建 ${wwwDir}\\<主域名>`" />
-                <button class="ghost tiny" @click="pickRoot">选择</button>
+                <input v-model="form.projectDir" :placeholder="`留空自动创建 ${wwwDir}\\<主域名>`" />
+                <button class="ghost tiny" @click="pickProjectDir">选择</button>
               </span>
+            </label>
+            <label>
+              网站子目录
+              <input v-model="form.publicDir" placeholder="如 public；留空表示项目目录本身" />
             </label>
             <label>
               HTTP 端口
@@ -682,8 +690,12 @@ onMounted(async () => {
                 <td colspan="6">
                   <div class="detail-grid">
                     <div class="detail-item wide">
-                      <span class="detail-label">根目录</span>
-                      <span class="path">{{ site.root }}</span>
+                      <span class="detail-label">项目目录</span>
+                      <span class="path">{{ site.projectDir }}</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">网站子目录</span>
+                      <span>{{ site.publicDir || '（项目目录本身）' }}</span>
                     </div>
                     <div class="detail-item">
                       <span class="detail-label">index 文件</span>
@@ -756,7 +768,7 @@ onMounted(async () => {
         <div v-for="(item, index) in syncForm.watchFiles" :key="`watch-${index}`" class="row">
           <input
             v-model="syncForm.watchFiles[index]"
-            :placeholder="`留空监听站点根目录；也可填 ${syncFormRoot}\\dist 或相对路径`"
+            :placeholder="`留空监听项目目录；也可填 ${syncFormRoot}\\dist 或相对路径`"
           />
           <button class="ghost tiny" @click="removeWatch(index)">-</button>
         </div>

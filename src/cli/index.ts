@@ -410,7 +410,8 @@ function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<str
   if (flag(args, 'id')) next.id = flag(args, 'id')
   if (flag(args, 'name')) next.name = flag(args, 'name')
   if (domains.length) next.domains = domains
-  if (flag(args, 'root') !== undefined) next.root = flag(args, 'root')
+  if (flag(args, 'project-dir') !== undefined) next.projectDir = flag(args, 'project-dir')
+  if (flag(args, 'public-dir') !== undefined) next.publicDir = flag(args, 'public-dir')
   const port = numberFlag(args, 'port')
   if (port !== undefined) next.port = port
   if (flag(args, 'php') !== undefined) next.phpVersion = flag(args, 'php')
@@ -423,7 +424,8 @@ function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<str
     next.name = next.domains[0]
   }
   next.domains = next.domains ?? []
-  next.root = next.root ?? ''
+  next.projectDir = next.projectDir ?? ''
+  next.publicDir = next.publicDir ?? ''
   next.port = next.port ?? 80
   next.phpVersion = next.phpVersion ?? ''
   next.ssl = next.ssl === true
@@ -653,7 +655,8 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
                 id: site.id,
                 name: site.name,
                 domains: site.domains,
-                root: site.root,
+                projectDir: site.projectDir,
+                publicDir: site.publicDir,
                 port: site.port,
                 phpVersion: site.phpVersion,
                 indexFiles: site.indexFiles,
@@ -1253,6 +1256,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   version set-port <kind> <port>
   version remove <kind> <version> --confirm <version> [--delete-data]
   site list|get|create|update|remove
+  site 表单参数：--name --domain --project-dir --public-dir --php --port --index --nginx --notes --ssl
   site hosts apply|restore|preview
   site sync <站点> on|off
   task list [站点] | task add --site <站点> --kind cron|queue --name <名称> --command <PHP 参数>

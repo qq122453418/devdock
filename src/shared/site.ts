@@ -20,3 +20,41 @@ export function normalizeExtraConfig(raw: unknown, maxLength = 8000): string {
   if (typeof raw !== 'string') return ''
   return raw.trim().slice(0, maxLength)
 }
+
+/** 项目目录归一化：去掉末尾分隔符，盘符根保留 `C:\` */
+export function normalizeProjectDir(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const text = raw.trim()
+  const stripped = text.replace(/[\\/]+$/, '')
+  return /^[A-Za-z]:$/.test(stripped) ? `${stripped}\\` : stripped
+}
+
+/** 校验网站子目录：只允许项目目录内的相对路径；空串 / `.` 表示项目目录本身 */
+export function parsePublicDir(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const text = raw.trim().replace(/\\/g, '/')
+  if (!text || text === '.' || text === './') return ''
+  const segments = text.split('/').filter((item) => item && item !== '.')
+  if (!segments.length) return ''
+  if (segments.some((item) => item === '..' || /^[A-Za-z]:$/.test(item) || item.includes(':') || item.includes('"'))) {
+    throw new Error('网站子目录必须是项目目录内的相对路径，不能包含 ..、盘符或双引号')
+  }
+  return segments.join('/').slice(0, 200)
+}
+
+/** 读取旧数据时用：不合法的网站子目录回落项目目录本身 */
+export function normalizePublicDir(raw: unknown): string {
+  try {
+    return parsePublicDir(raw)
+  } catch {
+    return ''
+  }
+}
+
+/** 站点对外文档根：Nginx root 与静态文件位置（`projectDir/publicDir`） */
+export function siteDocumentRoot(projectDir: string, publicDir: string): string {
+  const project = normalizeProjectDir(projectDir)
+  const sub = normalizePublicDir(publicDir)
+  if (!sub) return project
+  return `${project.replace(/[\\/]$/, '')}/${sub}`
+}

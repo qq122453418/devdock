@@ -17,10 +17,10 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 
 - 运行时：Nginx / PHP / MySQL / Redis / MongoDB 多版本下载、导入、启停、删除；PHP / MySQL / Redis / MongoDB 支持多版本同时运行
 - 在线版本：从官方源获取最新版本，也可输入版本号或导入本地 zip；结果缓存，重启后不用重新获取
-- 站点：多站点、独立 PHP 版本、自定义 index、伪静态与额外 Nginx 配置、自签 HTTPS、hosts 写入与恢复、项目信息
+- 站点：多站点、独立 PHP 版本、项目目录与网站子目录分离（如 ThinkPHP / Laravel 的 `public/`）、自定义 index、伪静态与额外 Nginx 配置、自签 HTTPS、hosts 写入与恢复、项目信息
 - MySQL：root 密码、账号授权、库表浏览、SQL 执行、导入导出、错误日志与慢查询
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
-- 开发同步：BrowserSync 监听站点目录自动刷新，可配置端口、访问路径与局域网
+- 开发同步：BrowserSync 监听站点项目目录自动刷新，可配置端口、访问路径与局域网
 - 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
 - 接口调试：集合 / 目录 / 请求三级管理，支持拖动排序、跨目录移动与一键克隆；环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；脚本与请求体使用 Monaco 编辑器，带语法高亮、错误提示与 DevDock 脚本 API 补全；请求说明与示例可直接渲染成接口文档并导出 Markdown
 - 接口 Mock：基于集合里请求的示例响应起本地 Mock 服务，调用方把 `baseURL` 指向 Mock 端口即可联调；支持 `{id}` / `:id` 路径参数、`__status` / `__delay` / `__example` 覆盖、CORS 与命中日志，CLI / MCP 可启停
@@ -76,7 +76,7 @@ devdock commands --json
 ```
 runtime/<服务>/<版本>/   解压后的运行时
 config/                  设置、生成的配置、控制服务 token
-www/                     默认站点根目录
+www/                     默认站点目录（新建站点未填项目目录时使用）
 data/mysql、data/redis、data/mongodb   数据库、Redis 与 MongoDB 数据
 data/tasks/              站点队列进程的 pid 记录
 data/api-client/         接口集合、环境、历史与 Cookie（独立于 settings.json）

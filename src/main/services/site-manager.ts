@@ -26,7 +26,7 @@ import {
   syncPortConflict
 } from './sync-manager'
 import { defaultSyncConfig, normalizeSyncConfig } from '../../shared/sync'
-import { normalizeIndexFiles, normalizeExtraConfig } from '../../shared/site'
+import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, parsePublicDir, siteDocumentRoot } from '../../shared/site'
 import { normalizeNotes } from '../../shared/notes'
 import { restartSiteQueues, stopSiteTasks } from './task-manager'
 import type { HostsStatus, SiteConfig, SiteInput, SitesState } from '../../shared/types'
@@ -257,9 +257,12 @@ async function applyNginx(): Promise<void> {
 export async function saveSite(input: SiteInput): Promise<SitesState> {
   const settings = getSettings()
   const domains = normalizeDomains(input.domains)
-  const root = input.root.trim() || join(wwwDir, domains[0])
-  if (!/^[A-Za-z]:[\\/]/.test(root)) throw new Error('根目录必须是绝对路径')
-  if (root.includes('"')) throw new Error('根目录不能包含双引号')
+  const projectDir = normalizeProjectDir(input.projectDir ?? '') || normalizeProjectDir(join(wwwDir, domains[0]))
+  if (!/^[A-Za-z]:[\\/]/.test(projectDir)) throw new Error('项目目录必须是绝对路径')
+  if (projectDir.includes('"')) throw new Error('项目目录不能包含双引号')
+  const publicDir = parsePublicDir(input.publicDir ?? '')
+  const documentRoot = siteDocumentRoot(projectDir, publicDir)
+  if (documentRoot.includes('"')) throw new Error('网站目录不能包含双引号')
 
   const port = Number(input.port)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -301,7 +304,8 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
     id,
     name,
     domains,
-    root,
+    projectDir,
+    publicDir,
     port,
     phpVersion,
     indexFiles,
@@ -317,7 +321,7 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
     if (conflict) throw new Error(`域名 ${conflict} 已被站点「${other.name}」使用`)
   }
 
-  ensureRoot(root, name, phpVersion)
+  ensureRoot(documentRoot, name, phpVersion)
   if (site.ssl) ensureCertificate(site)
 
   const sites = input.id
@@ -334,7 +338,12 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
   }
   if (manager.isRunning('php')) await manager.syncPhp()
   await restartSync(site.id)
-  if (previous && (previous.root !== site.root || previous.phpVersion !== site.phpVersion)) {
+  if (
+    previous &&
+    (previous.projectDir !== site.projectDir ||
+      previous.publicDir !== site.publicDir ||
+      previous.phpVersion !== site.phpVersion)
+  ) {
     await restartSiteQueues(site.id)
   }
   return sitesState()
@@ -387,7 +396,7 @@ export async function saveSiteSyncConfig(id: string, raw: unknown): Promise<Site
 
 export async function pickSiteRoot(): Promise<string> {
   const picked = await dialog.showOpenDialog({
-    title: '选择站点根目录',
+    title: '选择项目目录',
     defaultPath: wwwDir,
     properties: ['openDirectory', 'createDirectory']
   })
@@ -460,11 +469,11 @@ export async function openSite(id: string): Promise<void> {
   await shell.openExternal(url)
 }
 
-/** 在资源管理器中打开站点根目录；目录被手动删除时重新创建 */
+/** 在资源管理器中打开站点项目目录；目录被手动删除时重新创建 */
 export async function openSiteRoot(id: string): Promise<void> {
   const site = getSettings().sites.find((item) => item.id === id)
   if (!site) throw new Error('站点不存在')
-  mkdirSync(site.root, { recursive: true })
-  const error = await shell.openPath(site.root)
+  mkdirSync(site.projectDir, { recursive: true })
+  const error = await shell.openPath(site.projectDir)
   if (error) throw new Error(`打开站点目录失败：${error}`)
 }

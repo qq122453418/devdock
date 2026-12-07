@@ -235,14 +235,15 @@ function phpSpec(task: SiteTaskConfig): PhpSpec {
   if (!version) throw new Error('没有可用的 PHP，请先安装 PHP 或在站点里选择版本')
   const exe = join(versionDir('php', version), 'php.exe')
   if (!existsSync(exe)) throw new Error(`PHP ${version} 未安装或缺少 php.exe`)
-  if (!existsSync(site.root) || !statSync(site.root).isDirectory()) {
-    throw new Error(`站点根目录不存在：${site.root}`)
+  const cwd = site.projectDir
+  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+    throw new Error(`项目目录不存在：${cwd}`)
   }
   const userArgs = splitCommandLine(task.command)
   if (!userArgs.length) throw new Error('任务命令为空')
   const ini = phpIniPath(version)
   const args = existsSync(ini) ? ['-c', ini, ...userArgs] : userArgs
-  return { exe, args, cwd: site.root, version }
+  return { exe, args, cwd, version }
 }
 
 function safeNextRun(task: SiteTaskConfig, from: number): number | undefined {

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { configDir, genDir, logsDir, wwwDir, mysqlDataDir, redisDataDir, mongoDataDir, slash } from '../paths'
 import { getMysqlConfig, getPhpConfig, getRedisConfig, getSettings } from '../store'
-import { defaultIndexFiles } from '../../shared/site'
+import { defaultIndexFiles, siteDocumentRoot } from '../../shared/site'
 import { parseManagedPhpIni, patchManagedPhpIni } from '../../shared/php-ini'
 import {
   MYSQL_INI_TEMPLATE,
@@ -107,7 +107,7 @@ function siteServer(site: SiteConfig, phpPort: number | null, sslPort: number): 
   return `    server {
 ${listenLines.join('\n')}
         server_name  ${site.domains.join(' ')};
-        root         "${slash(site.root)}";
+        root         "${slash(siteDocumentRoot(site.projectDir, site.publicDir))}";
         index        ${indexFiles};
 
 ${phpPort ? fastcgiBlock(phpPort) : STATIC_PHP_BLOCK}

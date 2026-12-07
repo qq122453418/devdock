@@ -118,13 +118,13 @@ async function allocatePort(preferred: number, siteId: string): Promise<number> 
   throw new Error('没有可用的同步端口')
 }
 
-/** 监听项：相对路径按站点根目录解析；目录自动补 **\/*，glob 原样使用 */
+/** 监听项：相对路径按项目目录解析；目录自动补 **\/*，glob 原样使用 */
 function watchPatterns(site: SiteConfig): string[] {
   const configured = site.syncConfig.watchFiles
-  if (!configured.length) return [slash(join(site.root, '**/*'))]
+  if (!configured.length) return [slash(join(site.projectDir, '**/*'))]
   return configured.map((item) => {
     const absolute = /^[A-Za-z]:[\\/]/.test(item) || item.startsWith('/')
-    const resolved = slash(absolute ? item : join(site.root, item)).replace(/\/$/, '')
+    const resolved = slash(absolute ? item : join(site.projectDir, item)).replace(/\/$/, '')
     if (!/[*?]/.test(resolved) && existsSync(resolved) && statSync(resolved).isDirectory()) {
       return `${resolved}/**/*`
     }

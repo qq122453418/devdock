@@ -4,7 +4,7 @@ import { settingsFile, initDirs } from './paths'
 import { locationBlock } from '../shared/rewrite'
 import { normalizeNotes } from '../shared/notes'
 import { normalizeSyncConfig } from '../shared/sync'
-import { normalizeIndexFiles, normalizeExtraConfig } from '../shared/site'
+import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, normalizePublicDir } from '../shared/site'
 import { normalizeSiteTask } from '../shared/site-task'
 import type {
   AppConfig,
@@ -253,13 +253,18 @@ function normalizeSites(raw: unknown): SiteConfig[] {
     // 旧版把伪静态单独存 rewriteContent；升级时并入 extraConfig，避免站点失效
     const legacy = typeof value.rewriteContent === 'string' ? value.rewriteContent.trim() : ''
     const extra = normalizeExtraConfig(value.extraConfig)
+    // 旧版只有一个 root（文档根，也是命令目录）：迁移为项目目录，网站子目录为空，行为不变
+    const legacyRoot = typeof value.root === 'string' ? value.root : ''
     return {
       id: typeof value.id === 'string' && value.id ? value.id : `site-${index}`,
       name: typeof value.name === 'string' ? value.name : '',
       domains: Array.isArray(value.domains)
         ? value.domains.filter((domain): domain is string => typeof domain === 'string')
         : [],
-      root: typeof value.root === 'string' ? value.root : '',
+      projectDir: normalizeProjectDir(
+        typeof value.projectDir === 'string' && value.projectDir.trim() ? value.projectDir : legacyRoot
+      ),
+      publicDir: normalizePublicDir(value.publicDir),
       port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 80,
       phpVersion: typeof value.phpVersion === 'string' ? value.phpVersion : '',
       indexFiles: normalizeIndexFiles(value.indexFiles, typeof value.phpVersion === 'string' && value.phpVersion !== ''),

@@ -13,6 +13,7 @@ import {
   sitesState
 } from '../services/site-manager'
 import { normalizeSyncConfig } from '../../shared/sync'
+import { normalizeProjectDir, parsePublicDir } from '../../shared/site'
 import { syncStates } from '../services/sync-manager'
 import type { SiteConfig, SiteInput, SiteSyncConfig } from '../../shared/types'
 import { invalidArgument, notFound, type CommandDefinition } from './types'
@@ -48,8 +49,13 @@ function validateSite(input: SiteInput): void {
   const domains = (input.domains ?? []).map((domain) => String(domain).trim().toLowerCase()).filter(Boolean)
   if (!domains.length) throw invalidArgument('至少填写一个域名')
   const settings = getSettings()
-  const root = input.root?.trim() || join(wwwDir, domains[0])
-  if (!/^[A-Za-z]:[\\/]/.test(root)) throw invalidArgument('根目录必须是绝对路径')
+  const projectDir = normalizeProjectDir(input.projectDir?.trim() || join(wwwDir, domains[0]))
+  if (!/^[A-Za-z]:[\\/]/.test(projectDir)) throw invalidArgument('项目目录必须是绝对路径')
+  try {
+    parsePublicDir(input.publicDir ?? '')
+  } catch (error) {
+    throw invalidArgument((error as Error).message)
+  }
   const port = Number(input.port ?? 80)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw invalidArgument('站点端口需为 1-65535 之间的整数')
@@ -110,7 +116,13 @@ export const siteCommands: CommandDefinition<any, any>[] = [
     risk: 'write',
     inputSchema: {
       type: 'object',
-      properties: { site: { type: 'object', description: 'SiteInput 结构' } },
+      properties: {
+        site: {
+          type: 'object',
+          description:
+            'SiteInput：projectDir 项目目录（绝对路径，命令运行基准）、publicDir 网站子目录（相对 projectDir，可空）、domains、port、phpVersion、indexFiles、extraConfig、notes、ssl'
+        }
+      },
       required: ['site']
     },
     handler: async (input: SiteSaveInput, ctx) => {

@@ -129,7 +129,8 @@ function isSiteInput(value: unknown): value is SiteInput {
     typeof input.name === 'string' &&
     Array.isArray(input.domains) &&
     input.domains.every((item) => typeof item === 'string') &&
-    typeof input.root === 'string' &&
+    typeof input.projectDir === 'string' &&
+    (input.publicDir === undefined || typeof input.publicDir === 'string') &&
     typeof input.phpVersion === 'string' &&
     (input.indexFiles === undefined || typeof input.indexFiles === 'string') &&
     (input.extraConfig === undefined || typeof input.extraConfig === 'string') &&

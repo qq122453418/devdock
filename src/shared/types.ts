@@ -173,7 +173,10 @@ export interface SiteConfig {
   name: string
   /** 第一个为主域名 */
   domains: string[]
-  root: string
+  /** 项目目录（绝对路径）：命令运行、开发同步监听的基准 */
+  projectDir: string
+  /** 网站子目录（相对项目目录）：Nginx 对外根目录；空串表示项目目录本身 */
+  publicDir: string
   /** HTTP 监听端口；必填，默认 80 */
   port: number
   /** 站点 PHP 版本；空字符串表示纯静态，不接 PHP */
@@ -192,7 +195,8 @@ export interface SiteInput {
   id?: string
   name: string
   domains: string[]
-  root: string
+  projectDir: string
+  publicDir?: string
   port: number
   phpVersion: string
   indexFiles?: string

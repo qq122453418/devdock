@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
         <div>
           <h3>站点任务 · {{ site.name }}</h3>
           <p class="tasks-hint">
-            PHP {{ site.phpVersion || '默认版本' }} · 工作目录 {{ site.root }}
+            PHP {{ site.phpVersion || '默认版本' }} · 工作目录 {{ site.projectDir }}
           </p>
         </div>
         <div class="tasks-head-actions">
