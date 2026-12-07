@@ -6,6 +6,11 @@ import { buildState } from './services/app-state'
 import { nginxCustomDir, NGINX_PORT, nginxModules } from './services/config-generator'
 import { phpConfigState, savePhpConfig, openPhpIni, completePhpIni } from './services/php-config'
 import {
+  installPhpExtension,
+  phpExtensionsState,
+  removePhpExtension
+} from './services/php-extensions'
+import {
   mysqlConfigState,
   saveMysqlConfig,
   openMysqlIni,
@@ -649,6 +654,25 @@ export function registerIpc(): void {
     const result = completePhpIni(version)
     void syncGlobalCommands().catch(() => undefined)
     return result
+  })
+
+  ipcMain.handle('php:extensions', (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return phpExtensionsState(version)
+  })
+
+  ipcMain.handle('php:install-extension', async (_event, version: unknown, ext: unknown) => {
+    if (typeof version !== 'string' || typeof ext !== 'string') throw new Error('参数错误')
+    const state = await installPhpExtension(version, ext)
+    void syncGlobalCommands().catch(() => undefined)
+    return state
+  })
+
+  ipcMain.handle('php:remove-extension', (_event, version: unknown, ext: unknown) => {
+    if (typeof version !== 'string' || typeof ext !== 'string') throw new Error('参数错误')
+    const state = removePhpExtension(version, ext)
+    void syncGlobalCommands().catch(() => undefined)
+    return state
   })
 
   ipcMain.handle('mysql:config', (_event, version: unknown) => {

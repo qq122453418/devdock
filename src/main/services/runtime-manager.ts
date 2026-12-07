@@ -42,7 +42,7 @@ export function setRemoteCatalog(kind: ServiceKind, items: CatalogItem[]): void 
 }
 
 /** PHP Windows 包的编译器标签随大版本变化：7.x 用 vc15（7.0 及更早 vc14），8.0–8.3 用 vs16，8.4–8.5 用 vs17，8.6 起用 vs18 */
-function phpBuildTag(version: string): string {
+export function phpBuildTag(version: string): string {
   const [major, minor] = version.split('.').map((part) => Number(part) || 0)
   if (major > 8 || (major === 8 && minor >= 6)) return 'vs18'
   if (major === 8 && minor >= 4) return 'vs17'

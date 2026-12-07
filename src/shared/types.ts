@@ -66,6 +66,24 @@ export interface MailpitState {
   version: string
 }
 
+/** 可由 DevDock 一键安装的 PHP 扩展（PECL Windows 构建） */
+export interface PhpExtensionEntry {
+  name: string
+  title: string
+  note: string
+  /** ext/php_<name>.dll 是否存在 */
+  installed: boolean
+  /** 是否写在该版本的扩展列表里 */
+  enabled: boolean
+}
+
+export interface PhpExtensionsState {
+  version: string
+  phpMinor: string
+  build: string
+  entries: PhpExtensionEntry[]
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -983,6 +1001,9 @@ export interface DevDockApi {
   mailpitStart(): Promise<MailpitState>
   mailpitStop(): Promise<MailpitState>
   mailpitSetPorts(smtpPort: number, uiPort: number): Promise<MailpitState>
+  phpExtensions(version: string): Promise<PhpExtensionsState>
+  phpInstallExtension(version: string, ext: string): Promise<PhpExtensionsState>
+  phpRemoveExtension(version: string, ext: string): Promise<PhpExtensionsState>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

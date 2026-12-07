@@ -7,6 +7,7 @@ import type {
   NginxModulesState,
   PhpConfig,
   PhpConfigState,
+  PhpExtensionsState,
   RedisConfig,
   RedisConfigState,
   ServiceKind
@@ -35,6 +36,8 @@ const phpForm = ref<PhpConfig | null>(null)
 const phpExts = ref<string[]>([])
 const phpBusy = ref(false)
 const completing = ref(false)
+const phpExtState = ref<PhpExtensionsState | null>(null)
+const phpExtBusy = ref('')
 
 const mysqlVersions = ref<string[]>([])
 const mysqlVersion = ref('')
@@ -111,8 +114,45 @@ async function loadPhp(next: string): Promise<void> {
     phpState.value = state
     phpForm.value = { ...state.config, extensions: [...state.config.extensions] }
     phpExts.value = [...state.config.extensions]
+    phpExtState.value = state.installed ? await window.api.phpExtensions(next) : null
   } catch (err) {
     error.value = humanize(err)
+  }
+}
+
+async function installPhpExtension(name: string): Promise<void> {
+  error.value = ''
+  phpExtBusy.value = name
+  try {
+    phpExtState.value = await window.api.phpInstallExtension(version.value, name)
+    const state = await window.api.phpConfig(version.value)
+    phpState.value = state
+    phpForm.value = { ...state.config, extensions: [...state.config.extensions] }
+    phpExts.value = [...state.config.extensions]
+    emit('toast', `${name} 已安装并启用，重启该 PHP 版本后生效`, 'ok')
+  } catch (err) {
+    error.value = humanize(err)
+    emit('toast', humanize(err), 'err')
+  } finally {
+    phpExtBusy.value = ''
+  }
+}
+
+async function removePhpExtension(name: string): Promise<void> {
+  error.value = ''
+  phpExtBusy.value = name
+  try {
+    phpExtState.value = await window.api.phpRemoveExtension(version.value, name)
+    const state = await window.api.phpConfig(version.value)
+    phpState.value = state
+    phpForm.value = { ...state.config, extensions: [...state.config.extensions] }
+    phpExts.value = [...state.config.extensions]
+    emit('toast', `${name} 已移除，重启该 PHP 版本后生效`, 'ok')
+  } catch (err) {
+    error.value = humanize(err)
+    emit('toast', humanize(err), 'err')
+  } finally {
+    phpExtBusy.value = ''
   }
 }
 
@@ -451,6 +491,36 @@ onMounted(() => void load())
                     <input type="checkbox" :checked="phpExts.includes(name)" @change="togglePhpExt(name, $event)" />
                     {{ name }}
                   </label>
+                </div>
+              </div>
+              <div v-if="phpExtState" class="field">
+                <span>一键安装（PECL / PHP {{ phpExtState.phpMinor }} · {{ phpExtState.build }} nts x64）</span>
+                <div class="pecl-list">
+                  <div v-for="item in phpExtState.entries" :key="item.name" class="pecl-row">
+                    <div class="pecl-info">
+                      <strong>{{ item.title }}</strong>
+                      <span>{{ item.note }}</span>
+                    </div>
+                    <span class="pecl-state">
+                      {{ item.enabled ? '已启用' : item.installed ? '已下载未启用' : '未安装' }}
+                    </span>
+                    <button
+                      v-if="!item.installed"
+                      class="ghost tiny"
+                      :disabled="Boolean(phpExtBusy)"
+                      @click="installPhpExtension(item.name)"
+                    >
+                      {{ phpExtBusy === item.name ? '安装中…' : '安装' }}
+                    </button>
+                    <button
+                      v-else
+                      class="ghost tiny"
+                      :disabled="Boolean(phpExtBusy)"
+                      @click="removePhpExtension(item.name)"
+                    >
+                      卸载
+                    </button>
+                  </div>
                 </div>
               </div>
               <p class="hint">
@@ -812,6 +882,53 @@ onMounted(() => void load())
   font-size: 12px;
   color: var(--text);
   cursor: pointer;
+}
+
+.pecl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--code-bg);
+}
+
+.pecl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pecl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pecl-info strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pecl-info span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pecl-state {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pecl-row .tiny {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 11px;
 }
 
 .hint {

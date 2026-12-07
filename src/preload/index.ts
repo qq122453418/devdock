@@ -85,6 +85,11 @@ const api: DevDockApi = {
   phpOpenIni: (version: string) => ipcRenderer.invoke('php:open-ini', version),
   phpCompleteIni: (version: string): Promise<PhpIniCompleteResult> =>
     ipcRenderer.invoke('php:complete-ini', version),
+  phpExtensions: (version: string) => ipcRenderer.invoke('php:extensions', version),
+  phpInstallExtension: (version: string, ext: string) =>
+    ipcRenderer.invoke('php:install-extension', version, ext),
+  phpRemoveExtension: (version: string, ext: string) =>
+    ipcRenderer.invoke('php:remove-extension', version, ext),
   nginxModules: () => ipcRenderer.invoke('nginx:modules'),
   mysqlConfig: (version: string) => ipcRenderer.invoke('mysql:config', version),
   mysqlSaveConfig: (version: string, config: MysqlConfig) =>

@@ -436,14 +436,16 @@ function extensionFile(extDir: string, name: string): string {
   return [`${name}.dll`, `php_${name}.dll`].find((file) => existsSync(join(extDir, file))) ?? ''
 }
 
-/** 该版本实际能加载的扩展行（ext/ 下存在才算），含 opcache 的 zend_extension */
+/** 该版本实际能加载的扩展行（ext/ 下存在才算）；opcache 与 xdebug 用 zend_extension */
 export function phpExtensionLines(version: string, config: PhpConfig): string[] {
   const extDir = join(versionDir('php', version), 'ext')
-  const lines = config.extensions
-    .filter((name) => name !== 'opcache')
-    .map((name) => extensionFile(extDir, name))
-    .filter(Boolean)
-    .map((file) => `extension=${file}`)
+  const lines: string[] = []
+  for (const name of config.extensions) {
+    if (name === 'opcache') continue
+    const file = extensionFile(extDir, name)
+    if (!file) continue
+    lines.push(`${name === 'xdebug' ? 'zend_extension' : 'extension'}=${file}`)
+  }
   const opcacheFile = extensionFile(extDir, 'opcache')
   if (config.opcache && opcacheFile) lines.push(`zend_extension=${opcacheFile}`)
   return lines
