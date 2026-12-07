@@ -64,6 +64,7 @@ import {
   pgOverview,
   pgQuery
 } from './services/postgres-admin'
+import { openPgConf, pgConfigState, savePgConfig } from './services/postgres-config'
 import {
   listCollections as listMongoCollections,
   listDatabases as listMongoDatabases,
@@ -849,6 +850,21 @@ export function registerIpc(): void {
   ipcMain.handle('pg:drop-database', async (_event, version: unknown, name: unknown) => {
     if (typeof version !== 'string' || typeof name !== 'string') throw new Error('参数错误')
     return dropPgDatabase(version, name)
+  })
+
+  ipcMain.handle('pg:config', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    return pgConfigState(version)
+  })
+
+  ipcMain.handle('pg:save-config', async (_event, version: unknown, config: unknown) => {
+    if (typeof version !== 'string' || !config || typeof config !== 'object') throw new Error('参数错误')
+    return savePgConfig(version, config)
+  })
+
+  ipcMain.handle('pg:open-conf', async (_event, version: unknown) => {
+    if (typeof version !== 'string') throw new Error('参数错误')
+    await openPgConf(version)
   })
 
   ipcMain.handle('sites:list', () => invoke('site.list'))

@@ -12,6 +12,7 @@ import {
   setPhpConfig,
   setPhpPorts,
   setPostgresPorts,
+  clearPgConfig,
   setRedisConfig,
   setRedisPorts
 } from '../store'
@@ -110,6 +111,7 @@ export async function removeVersion(
     const ports = { ...settings.postgresPorts }
     delete ports[version]
     setPostgresPorts(ports)
+    clearPgConfig(version)
     if (options.deleteData) rmSync(postgresDataDir(version), { recursive: true, force: true, maxRetries: 3 })
   }
 

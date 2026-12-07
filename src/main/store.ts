@@ -13,6 +13,7 @@ import type {
   CatalogItem,
   MysqlConfig,
   NodeCatalogItem,
+  PgConfig,
   PhpConfig,
   RedisConfig,
   ServiceKind,
@@ -49,6 +50,8 @@ export interface Settings {
   mongoPorts: Record<string, number>
   /** PostgreSQL 版本 → 端口；由分配器维护 */
   postgresPorts: Record<string, number>
+  /** PostgreSQL 版本 → 生成参数；未单独配置的版本沿用默认值 */
+  pgConfigs: Record<string, PgConfig>
   /** MySQL 版本 → root 密码（明文存于 settings.json） */
   mysqlPasswords: Record<string, string>
   preferences: AppPreferences
@@ -140,6 +143,7 @@ const DEFAULTS: Settings = {
   redisConfigs: {},
   mongoPorts: {},
   postgresPorts: {},
+  pgConfigs: {},
   mysqlPasswords: {},
   preferences: {
     closeToTray: true,
@@ -185,6 +189,7 @@ function defaults(): Settings {
     redisConfigs: {},
     mongoPorts: {},
     postgresPorts: {},
+    pgConfigs: {},
     mysqlPasswords: {},
     preferences: {
       ...DEFAULTS.preferences,
@@ -548,6 +553,7 @@ export function getSettings(): Settings {
         redisConfigs: normalizeRedisConfigs(raw.redisConfigs),
         mongoPorts: normalizePhpPorts(raw.mongoPorts),
         postgresPorts: normalizePhpPorts(raw.postgresPorts),
+        pgConfigs: normalizePgConfigs(raw.pgConfigs),
         mysqlPasswords,
         catalogCache: normalizeCatalogCache(raw.catalogCache),
         lastRunning: normalizeLastRunning(raw.lastRunning),
@@ -786,6 +792,57 @@ export function setPostgresPorts(next: Record<string, number>): void {
 
 export function clearPostgresPorts(): void {
   setPostgresPorts({})
+}
+
+const DEFAULT_PG_CONFIG: PgConfig = {
+  maxConnections: 100,
+  sharedBuffers: '128MB',
+  workMem: '4MB',
+  maintenanceWorkMem: '64MB',
+  effectiveCacheSize: '4GB'
+}
+
+function pickPgMemory(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback
+  const text = value.trim().toUpperCase()
+  return /^\d+(?:KB|MB|GB|TB|K|M|G|T)?$/.test(text) ? text : fallback
+}
+
+export function normalizePgConfig(raw: unknown): PgConfig {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const max = Number(value.maxConnections)
+  return {
+    maxConnections:
+      Number.isInteger(max) && max >= 10 && max <= 1000 ? max : DEFAULT_PG_CONFIG.maxConnections,
+    sharedBuffers: pickPgMemory(value.sharedBuffers, DEFAULT_PG_CONFIG.sharedBuffers),
+    workMem: pickPgMemory(value.workMem, DEFAULT_PG_CONFIG.workMem),
+    maintenanceWorkMem: pickPgMemory(value.maintenanceWorkMem, DEFAULT_PG_CONFIG.maintenanceWorkMem),
+    effectiveCacheSize: pickPgMemory(value.effectiveCacheSize, DEFAULT_PG_CONFIG.effectiveCacheSize)
+  }
+}
+
+function normalizePgConfigs(raw: unknown): Record<string, PgConfig> {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const map: Record<string, PgConfig> = {}
+  for (const [version, config] of Object.entries(value)) {
+    if (!/^\d+(?:\.\d+){2}$/.test(version)) continue
+    map[version] = normalizePgConfig(config)
+  }
+  return map
+}
+
+export function getPgConfig(version: string): PgConfig | undefined {
+  return getSettings().pgConfigs[version]
+}
+
+export function setPgConfig(version: string, config: PgConfig): void {
+  getSettings().pgConfigs[version] = normalizePgConfig(config)
+  persist()
+}
+
+export function clearPgConfig(version: string): void {
+  delete getSettings().pgConfigs[version]
+  persist()
 }
 
 export function getCatalogCache(): Partial<Record<ServiceKind, CatalogCache>> {

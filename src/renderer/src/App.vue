@@ -10,6 +10,7 @@ import SitePanel from './components/SitePanel.vue'
 import NodePanel from './components/NodePanel.vue'
 import MailpitPanel from './components/MailpitPanel.vue'
 import PgPanel from './components/PgPanel.vue'
+import PgConfigPanel from './components/PgConfigPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
 const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
@@ -42,6 +43,7 @@ const nodeOpen = ref(false)
 const mailpitOpen = ref(false)
 const pgOpen = ref(false)
 const pgVersion = ref('')
+const pgConfigOpen = ref(false)
 const mongoOpen = ref(false)
 const siteOpen = ref(false)
 const configOpen = ref(false)
@@ -418,6 +420,11 @@ function showLog(kind: ServiceKind): void {
 }
 
 function openServiceConfig(kind: ServiceKind, version = ''): void {
+  if (kind === 'postgresql') {
+    pgVersion.value = version
+    pgConfigOpen.value = true
+    return
+  }
   configKind.value = kind
   configVersion.value = version
   configOpen.value = true
@@ -632,6 +639,12 @@ onBeforeUnmount(() => {
     <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
     <MailpitPanel v-if="mailpitOpen" @close="mailpitOpen = false" @toast="showToast" />
     <PgPanel v-if="pgOpen" :version="pgVersion" @close="pgOpen = false" @toast="showToast" />
+    <PgConfigPanel
+      v-if="pgConfigOpen"
+      :version="pgVersion"
+      @close="pgConfigOpen = false"
+      @toast="showToast"
+    />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
     <PortConflictDialog

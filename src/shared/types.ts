@@ -93,6 +93,24 @@ export interface PgOverview {
   tables: string[]
 }
 
+/** PostgreSQL 版本参数（写入数据目录 postgresql.conf 的 DevDock 管理块） */
+export interface PgConfig {
+  maxConnections: number
+  sharedBuffers: string
+  workMem: string
+  maintenanceWorkMem: string
+  effectiveCacheSize: string
+}
+
+export interface PgConfigState {
+  version: string
+  installed: boolean
+  confPath: string
+  /** 数据目录已初始化且存在 postgresql.conf */
+  fromFile: boolean
+  config: PgConfig
+}
+
 export interface AppState {
   homeDir: string
   runtimeDir: string
@@ -1020,6 +1038,9 @@ export interface DevDockApi {
   pgQuery(version: string, db: string, sql: string): Promise<string>
   pgCreateDatabase(version: string, name: string): Promise<PgOverview>
   pgDropDatabase(version: string, name: string): Promise<PgOverview>
+  pgConfig(version: string): Promise<PgConfigState>
+  pgSaveConfig(version: string, config: PgConfig): Promise<PgConfigState>
+  pgOpenConf(version: string): Promise<void>
   importZip(kind: ServiceKind): Promise<AppState>
   download(kind: ServiceKind, version: string): Promise<AppState>
   refreshCatalog(kind: ServiceKind): Promise<AppState>

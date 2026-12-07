@@ -315,7 +315,12 @@ function onAutoStart(event: Event): void {
             管理
           </button>
           <button
-            v-if="service.kind === 'php' || service.kind === 'mysql' || service.kind === 'redis'"
+            v-if="
+              service.kind === 'php' ||
+              service.kind === 'mysql' ||
+              service.kind === 'redis' ||
+              service.kind === 'postgresql'
+            "
             class="ghost tiny icon-btn"
             :disabled="busy"
             title="配置该版本"

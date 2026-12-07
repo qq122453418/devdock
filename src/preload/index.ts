@@ -29,6 +29,7 @@ import type {
   MysqlConfig,
   NodeDownloadProgress,
   OpenTarget,
+  PgConfig,
   PhpConfig,
   PhpIniCompleteResult,
   RedisConfig,
@@ -97,6 +98,10 @@ const api: DevDockApi = {
     ipcRenderer.invoke('pg:create-database', version, name),
   pgDropDatabase: (version: string, name: string) =>
     ipcRenderer.invoke('pg:drop-database', version, name),
+  pgConfig: (version: string) => ipcRenderer.invoke('pg:config', version),
+  pgSaveConfig: (version: string, config: PgConfig) =>
+    ipcRenderer.invoke('pg:save-config', version, config),
+  pgOpenConf: (version: string) => ipcRenderer.invoke('pg:open-conf', version),
   nginxModules: () => ipcRenderer.invoke('nginx:modules'),
   mysqlConfig: (version: string) => ipcRenderer.invoke('mysql:config', version),
   mysqlSaveConfig: (version: string, config: MysqlConfig) =>

@@ -23,6 +23,7 @@ import { assertMysqlRuntime } from './mysql-runtime'
 import { ensureRedisPorts } from './redis-ports'
 import { ensureMongoPorts } from './mongo-ports'
 import { ensurePostgresPorts } from './postgres-ports'
+import { applyPgConfig } from './postgres-config'
 import { findPortOwner, processPath } from './port-owner'
 import type { PortOwner } from './port-owner'
 import type { ServiceKind, ServiceStatus } from '../../shared/types'
@@ -480,6 +481,7 @@ class ProcessManager {
       throw new Error(portConflictMessage('postgresql', port, await findPortOwner(port)))
     }
     await this.ensurePostgresInitialized(version)
+    applyPgConfig(version)
     this.log('postgresql', `==== 启动 PostgreSQL ${version}，端口 ${port} ====`, version)
     await this.launch(key, 'postgresql', version, port, this.buildSpec('postgresql', version, port))
   }

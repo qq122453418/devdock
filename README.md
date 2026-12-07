@@ -22,7 +22,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - Node.js：多版本下载 / 切换 / 删除、`bin/node` 全局命令、npm 镜像一键切换（写入 `%USERPROFILE%\.npmrc`）；站点可记录 Node 版本
 - MySQL：root 密码、账号授权、库表浏览、SQL 执行、导入导出、错误日志与慢查询
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
-- PostgreSQL：EDB 官方 Windows 包在线版本目录与多版本下载 / 导入、端口分配、首次自动 initdb、启停与日志；面板可浏览数据库与 public 表、执行 SQL、新建 / 删除数据库（本机 trust 认证）
+- PostgreSQL：EDB 官方 Windows 包在线版本目录与多版本下载 / 导入、端口分配、首次自动 initdb、启停与日志；每版本可配置 `max_connections` / `shared_buffers` 等参数（写入 postgresql.conf）；面板可浏览数据库与 public 表、执行 SQL、新建 / 删除数据库（本机 trust 认证）
 - 开发同步：BrowserSync 监听站点项目目录自动刷新，可配置端口、访问路径与局域网
 - 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
 - 接口调试：集合 / 目录 / 请求三级管理，支持拖动排序、跨目录移动与一键克隆；环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；脚本与请求体使用 Monaco 编辑器，带语法高亮、错误提示与 DevDock 脚本 API 补全；请求说明与示例可直接渲染成接口文档并导出 Markdown
