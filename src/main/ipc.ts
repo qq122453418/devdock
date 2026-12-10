@@ -250,7 +250,7 @@ function notifyConfirmation(request: AiConfirmationRequest, win: BrowserWindow):
     if (!Notification.isSupported()) return
     const notice = new Notification({
       title: 'DevDock 需要确认',
-      body: `「${request.tokenLabel}」请求执行 ${request.command}`
+      body: `token「${request.tokenLabel}」请求执行 ${request.command}`
     })
     activeNotifications.add(notice)
     notice.on('click', () => {

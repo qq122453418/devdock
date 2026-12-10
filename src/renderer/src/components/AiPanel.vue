@@ -173,9 +173,9 @@ async function setTrusted(id: string, mode: AiTrustedMode): Promise<void> {
     state.value = await window.api.aiSetTrusted(id, mode)
     const tokenName = state.value.tokens.find((token) => token.id === id)?.name ?? '该 token'
     if (mode === 'off') {
-      emit('toast', `已关闭「${tokenName}」的信任`, 'ok')
+      emit('toast', `已关闭 token「${tokenName}」的信任`, 'ok')
     } else {
-      emit('toast', `已为「${tokenName}」开启${mode === '30m' ? ' 30 分钟' : '本次会话'}信任`, 'ok')
+      emit('toast', `已为 token「${tokenName}」开启${mode === '30m' ? ' 30 分钟' : '本次会话'}信任`, 'ok')
     }
   } catch (err) {
     error.value = humanize(err)
@@ -340,7 +340,7 @@ onMounted(() => void load())
             <div class="grid">
               <label class="field">
                 <span>客户端名称</span>
-                <input v-model="name" maxlength="40" placeholder="例如 trae / cursor" />
+                <input v-model="name" maxlength="40" placeholder="自定义名称，例如 cursor / claude" />
               </label>
               <label class="field">
                 <span>档位</span>
