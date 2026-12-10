@@ -16,9 +16,13 @@ const emit = defineEmits<{
 }>()
 
 const PRESETS: { key: AiPreset; label: string; hint: string }[] = [
-  { key: 'readonly', label: '只读', hint: '所有查询类命令，不改配置、不启停服务' },
-  { key: 'standard', label: '标准', hint: '服务 / 版本 / 站点 / 配置可写；危险操作仍需在窗口确认' },
-  { key: 'trusted', label: '完全信任', hint: '全部命令；危险操作免弹窗，但仍写审计日志' }
+  { key: 'readonly', label: '只读', hint: '所有查询类命令，不改配置、不启停服务，也不能写站点任务' },
+  {
+    key: 'standard',
+    label: '标准',
+    hint: '服务 / 版本 / 站点 / 配置可写；站点任务只能查看，新增与运行需「完全信任」；危险操作仍需在窗口确认'
+  },
+  { key: 'trusted', label: '完全信任', hint: '全部命令（含站点任务的新增与运行）；危险操作免弹窗，但仍写审计日志' }
 ]
 
 const state = ref<AiState | null>(null)
