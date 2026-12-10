@@ -68,7 +68,7 @@ devdock commands --json
 - MCP 端点：`http://127.0.0.1:3210/mcp`（端口可在「AI 接入」页修改，被占用时回退随机端口），请求头 `Authorization: Bearer <token>`，页面可一键复制客户端配置
 - 标准档调用危险操作时，DevDock 会自动从托盘 / 最小化状态唤起窗口并弹出授权框，同时发送系统通知；可选「允许一次」「允许 30 分钟」「拒绝」
 - 只提供命令注册表生成的 tools 与状态 / 日志 / 站点任务资源，不提供通用 shell
-- 站点任务工具（`task_list` / `task_get` / `task_save` / `task_run` 等）带字段说明与 cron 示例；写操作只对 trusted token 出现
+- 站点任务工具（`task_list` / `task_get` / `task_save` / `task_run` 等）带字段说明与 cron 示例；标准档可新建与运行任务，删除任务仍需在窗口确认
 - 接口调试工具（`api_list` / `api_get` / `api_send` / `api_run` / `api_docs` 等）由 `api:read` / `api:write` 控制；发请求需要 `api:write`，`devdock://apis` 资源可读取集合与环境（secret 变量脱敏）
 - 只支持 stdio 的客户端用 `devdock mcp --token <token>` 转接（也可设 `DEVDOCK_TOKEN`）
 - 客户端支持 HTTP MCP 时不需要 CLI

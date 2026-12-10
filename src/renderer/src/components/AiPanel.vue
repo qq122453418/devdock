@@ -20,9 +20,9 @@ const PRESETS: { key: AiPreset; label: string; hint: string }[] = [
   {
     key: 'standard',
     label: '标准',
-    hint: '服务 / 版本 / 站点 / 配置可写；站点任务只能查看，新增与运行需「完全信任」；危险操作仍需在窗口确认'
+    hint: '服务 / 版本 / 站点 / 配置 / 站点任务可写；删除任务等危险操作仍需在窗口确认'
   },
-  { key: 'trusted', label: '完全信任', hint: '全部命令（含站点任务的新增与运行）；危险操作免弹窗，但仍写审计日志' }
+  { key: 'trusted', label: '完全信任', hint: '全部命令；危险操作免弹窗，但仍写审计日志' }
 ]
 
 const state = ref<AiState | null>(null)

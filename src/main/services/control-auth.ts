@@ -32,6 +32,7 @@ const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
     'service:write',
     'version:write',
     'site:write',
+    'task:write',
     'config:write',
     'env:write',
     'api:write'
