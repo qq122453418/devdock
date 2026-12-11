@@ -287,7 +287,7 @@ onMounted(() => void load())
             <span>开机自启</span>
           </label>
           <p class="hint">
-            开机自启写入当前用户注册表 Run 项；portable 版指向启动器路径。注册表实际状态：{{
+            开机自启用「登录时运行」计划任务，以最高权限静默启动（不弹 UAC）；portable 版指向启动器路径。计划任务实际状态：{{
               pref?.autoStartRegistered ? '已注册' : '未注册'
             }}
           </p>

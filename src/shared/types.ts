@@ -376,7 +376,7 @@ export type ThemeMode = 'dark' | 'light'
 export interface AppPreferences {
   /** 关闭窗口时最小化到托盘而不是退出 */
   closeToTray: boolean
-  /** 开机自启（与 HKCU Run 项同步） */
+  /** 开机自启（与登录计划任务同步） */
   autoStart: boolean
   /** DevDock 启动时自动拉起哪些服务 */
   autoStartServices: Record<ServiceKind, boolean>
@@ -386,7 +386,7 @@ export interface AppPreferences {
 }
 
 export interface PreferencesState extends AppPreferences {
-  /** 注册表里实际是否已注册开机自启 */
+  /** 计划任务里实际是否已注册开机自启 */
   autoStartRegistered: boolean
   /** 控制服务当前实际监听端口；0 表示未启动 */
   controlPortActive: number

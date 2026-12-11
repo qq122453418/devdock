@@ -11,6 +11,7 @@ import { ensurePhpPorts } from './services/php-ports'
 import { ensureMysqlPorts } from './services/mysql-ports'
 import { ensureRedisPorts } from './services/redis-ports'
 import { syncGlobalCommands } from './services/env-path'
+import { syncAutoStart } from './services/autostart'
 import { stopAllSyncs } from './services/sync-manager'
 import { stopMailpitSync } from './services/mailpit'
 import {
@@ -221,6 +222,11 @@ if (!app.requestSingleInstanceLock()) {
     await ensureMysqlPorts().catch(() => undefined)
     await ensureRedisPorts().catch(() => undefined)
     startScheduler()
+    // 开机自启改为计划任务；升级用户在这里把旧 Run 项迁移过来
+    void syncAutoStart(getSettings().preferences.autoStart).catch((error) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      setNotice(`开机自启同步失败：${reason}`)
+    })
     createWindow()
     createTray()
     void syncGlobalCommands()
