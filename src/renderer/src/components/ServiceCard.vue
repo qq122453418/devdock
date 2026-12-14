@@ -38,6 +38,7 @@ const emit = defineEmits<{
   (e: 'settings-version', version: string): void
   (e: 'remove-version', version: string): void
   (e: 'set-default', version: string): void
+  (e: 'set-version-port', version: string, port: number): void
 }>()
 
 const meta: Record<string, { title: string; sub: string }> = {
@@ -116,6 +117,18 @@ function versionRunning(version: string): boolean {
 
 function portOf(version: string): string {
   return String(props.service.kind === 'nginx' ? props.service.port : (props.ports[version] ?? '—'))
+}
+
+function onPort(version: string, event: Event): void {
+  const input = event.target as HTMLInputElement
+  const port = Number(input.value)
+  const current = props.ports[version]
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    input.value = String(current ?? '')
+    return
+  }
+  if (port === current) return
+  emit('set-version-port', version, port)
 }
 
 function toggleVersion(version: string): void {
@@ -258,7 +271,20 @@ function onAutoStart(event: Event): void {
             {{ service.kind === 'nginx' ? '当前' : '默认' }}
           </em>
         </span>
-        <span class="num">{{ portOf(version) }}</span>
+        <span class="num">
+          <input
+            v-if="service.kind !== 'nginx'"
+            class="port-input"
+            type="number"
+            min="1"
+            max="65535"
+            :value="ports[version] ?? ''"
+            :disabled="busy"
+            title="修改该版本端口（回车或失焦生效，运行中的实例会重启）"
+            @change="onPort(version, $event)"
+          />
+          <template v-else>{{ portOf(version) }}</template>
+        </span>
         <span class="state-cell">
           <span class="mini-state" :class="{ on: versionRunning(version) }">
             {{ versionRunning(version) ? '已启动' : '未启动' }}
@@ -612,7 +638,7 @@ h2 {
 
 .version-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px 64px 116px;
+  grid-template-columns: minmax(0, 1fr) 76px 64px 116px;
   align-items: center;
   gap: 4px;
   font-size: 11.5px;
@@ -654,6 +680,22 @@ h2 {
 .num {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.port-input {
+  width: 68px;
+  padding: 1px 4px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--code-text);
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.port-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .state-cell {

@@ -60,6 +60,8 @@ const api: DevDockApi = {
   removeVersion: (kind: ServiceKind, version: string, options?: RemoveVersionOptions) =>
     ipcRenderer.invoke('version:remove', kind, version, options ?? {}),
   setPort: (kind: ServiceKind, port: number) => ipcRenderer.invoke('config:set-port', kind, port),
+  setVersionPort: (kind: ServiceKind, version: string, port: number) =>
+    ipcRenderer.invoke('config:set-version-port', kind, version, port),
   inspectPort: (port: number) => ipcRenderer.invoke('port:inspect', port),
   killPortOwner: (port: number, pid: number) => ipcRenderer.invoke('port:kill', port, pid),
   certState: () => ipcRenderer.invoke('cert:state'),

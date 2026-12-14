@@ -442,6 +442,19 @@ export function registerIpc(): void {
     return invoke('version.setPort', { kind, port })
   })
 
+  ipcMain.handle(
+    'config:set-version-port',
+    async (_event, kind: unknown, version: unknown, rawPort: unknown) => {
+      if (!isKind(kind)) throw new Error('未知服务类型')
+      if (typeof version !== 'string' || !version.trim()) throw new Error('参数错误')
+      const port = Number(rawPort)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error('端口需为 1-65535 之间的整数')
+      }
+      return invoke('version.setVersionPort', { kind, version, port })
+    }
+  )
+
   ipcMain.handle('port:inspect', async (_event, rawPort: unknown) => {
     const port = Number(rawPort)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {

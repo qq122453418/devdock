@@ -1019,6 +1019,8 @@ export interface DevDockApi {
   setDefault(kind: ServiceKind, version: string): Promise<AppState>
   removeVersion(kind: ServiceKind, version: string, options?: RemoveVersionOptions): Promise<AppState>
   setPort(kind: ServiceKind, port: number): Promise<AppState>
+  /** 修改某个已安装版本的端口；运行中的实例会重启 */
+  setVersionPort(kind: ServiceKind, version: string, port: number): Promise<AppState>
   inspectPort(port: number): Promise<PortOwnerInfo>
   killPortOwner(port: number, pid: number): Promise<PortOwnerInfo>
   certState(): Promise<CertState>

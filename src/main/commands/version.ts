@@ -5,7 +5,8 @@ import {
   clearPostgresPorts,
   clearRedisPorts,
   getSettings,
-  setPort
+  setPort,
+  setVersionPort
 } from '../store'
 import { existsSync } from 'node:fs'
 import { manager } from '../services/process-manager'
@@ -50,6 +51,10 @@ interface VersionInput extends KindInput {
   version: string
 }
 
+interface VersionPortInput extends VersionInput {
+  port: number
+}
+
 function requireInstalled(kind: ServiceKind, version: string): void {
   if (!isInstalled(kind, version)) throw notFound(`${kind} ${version} 尚未安装`)
 }
@@ -60,6 +65,33 @@ function validVersion(kind: ServiceKind, version: string): void {
     throw invalidArgument(
       kind === 'mysql' ? 'MySQL 版本号应为 x.y.z 或 x.y.z.w' : '版本号格式应为 x.y.z'
     )
+  }
+}
+
+/** 手动改端口前只校验配置层冲突；端口被外部程序占用由启动预检兜底 */
+function assertPortAvailable(kind: ServiceKind, version: string, port: number): void {
+  if (port === NGINX_PORT) throw invalidArgument(`端口 ${port} 固定给 Nginx 使用，请换一个`)
+  const settings = getSettings()
+  if (port === settings.config.service.sslPort) {
+    throw invalidArgument(`端口 ${port} 已被 HTTPS 占用，请换一个`)
+  }
+  const site = settings.sites.find((item) => item.port === port)
+  if (site) throw conflict(`端口 ${port} 已被站点「${site.name}」占用`)
+  const maps: Array<[ServiceKind, Record<string, number>]> = [
+    ['php', settings.phpPorts],
+    ['mysql', settings.mysqlPorts],
+    ['redis', settings.redisPorts],
+    ['mongodb', settings.mongoPorts],
+    ['postgresql', settings.postgresPorts]
+  ]
+  for (const [otherKind, map] of maps) {
+    for (const [otherVersion, otherPort] of Object.entries(map)) {
+      if (otherKind === kind && otherVersion === version) continue
+      if (otherPort === port) throw conflict(`端口 ${port} 已被 ${otherKind} ${otherVersion} 使用`)
+    }
+    if (otherKind !== kind && settings.ports[otherKind] === port) {
+      throw conflict(`端口 ${port} 是 ${otherKind} 的基端口，已被占用`)
+    }
   }
 }
 
@@ -366,6 +398,47 @@ export const versionCommands: CommandDefinition<any, any>[] = [
         await ensureMysqlPorts()
         if (wasRunning) await manager.restart('mysql')
       }
+      rememberRunning()
+      return buildState()
+    }
+  },
+  {
+    name: 'version.setVersionPort',
+    summary: '修改某个已安装版本的端口（PHP fastcgi / MySQL / Redis / MongoDB / PostgreSQL），运行中的实例会重启',
+    scopes: ['version:write'],
+    risk: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: KIND_PROPERTY,
+        version: { type: 'string' },
+        port: { type: 'integer', minimum: 1, maximum: 65535 }
+      },
+      required: ['kind', 'version', 'port']
+    },
+    handler: async (input: VersionPortInput, ctx) => {
+      if (input.kind === 'nginx') {
+        throw invalidArgument(`Nginx 固定监听 ${NGINX_PORT} 端口，不能单独修改`)
+      }
+      requireInstalled(input.kind, input.version)
+      assertPortAvailable(input.kind, input.version, input.port)
+      if (ctx.dryRun) {
+        return {
+          dryRun: true,
+          action: 'version.setVersionPort',
+          kind: input.kind,
+          version: input.version,
+          port: input.port
+        }
+      }
+      const wasRunning = manager.isVersionRunning(input.kind, input.version)
+      if (wasRunning) await manager.stopVersion(input.kind, input.version)
+      setVersionPort(input.kind, input.version, input.port)
+      if (input.kind === 'php') {
+        writeNginxConf()
+        if (manager.isRunning('nginx')) await manager.restart('nginx')
+      }
+      if (wasRunning) await manager.startVersion(input.kind, input.version)
       rememberRunning()
       return buildState()
     }

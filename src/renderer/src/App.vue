@@ -214,6 +214,13 @@ const startVersion = (kind: ServiceKind, version: string): Promise<void> =>
 const stopVersion = (kind: ServiceKind, version: string): Promise<void> =>
   apply(kind, () => window.api.stopVersion(kind, version), `${label(kind)} ${version} 已停止`)
 
+const setVersionPort = (kind: ServiceKind, version: string, port: number): Promise<void> =>
+  apply(
+    kind,
+    () => window.api.setVersionPort(kind, version, port),
+    `${label(kind)} ${version} 端口已改为 ${port}`
+  )
+
 async function manageMysql(version: string): Promise<void> {
   try {
     await window.api.mysqlSelect(version)
@@ -583,6 +590,7 @@ onBeforeUnmount(() => {
           @settings-version="(version) => openServiceConfig(card.kind, version)"
           @remove-version="(version) => askRemoveVersion(card.kind, version)"
           @set-default="(version) => setDefaultVersion(card.kind, version)"
+          @set-version-port="(version, port) => setVersionPort(card.kind, version, port)"
           @download="(version) => downloadVersion(card.kind, version)"
           @cancel="cancelDownload(card.kind)"
           @import="importZip(card.kind)"

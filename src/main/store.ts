@@ -889,6 +889,27 @@ export function clearPhpPorts(): void {
   setPhpPorts({})
 }
 
+/** 手动指定某个已安装版本的端口，写入对应映射；分配器后续会保留该值 */
+export function setVersionPort(kind: ServiceKind, version: string, port: number): void {
+  const settings = getSettings()
+  const map =
+    kind === 'php'
+      ? settings.phpPorts
+      : kind === 'mysql'
+        ? settings.mysqlPorts
+        : kind === 'redis'
+          ? settings.redisPorts
+          : kind === 'mongodb'
+            ? settings.mongoPorts
+            : kind === 'postgresql'
+              ? settings.postgresPorts
+              : null
+  if (!map) throw new Error(`不支持修改 ${kind} 的端口`)
+  if (map[version] === port) return
+  map[version] = port
+  persist()
+}
+
 export function setPreferences(patch: Partial<AppPreferences>): AppPreferences {
   const settings = getSettings()
   const merged = {
