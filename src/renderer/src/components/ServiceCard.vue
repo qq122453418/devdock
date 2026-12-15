@@ -119,15 +119,31 @@ function portOf(version: string): string {
   return String(props.service.kind === 'nginx' ? props.service.port : (props.ports[version] ?? '—'))
 }
 
+/** 编辑中的端口草稿：界面每 2.5 秒轮询换新 AppState，直接绑 props 会把正在输入的内容重置回旧端口 */
+const portDrafts = ref<Record<string, string>>({})
+
+function portValue(version: string): string {
+  return portDrafts.value[version] ?? String(props.ports[version] ?? '')
+}
+
+function onPortInput(version: string, event: Event): void {
+  portDrafts.value[version] = (event.target as HTMLInputElement).value
+}
+
 function onPort(version: string, event: Event): void {
   const input = event.target as HTMLInputElement
-  const port = Number(input.value)
+  const raw = input.value.trim()
+  const port = Number(raw)
   const current = props.ports[version]
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  delete portDrafts.value[version]
+  if (!raw || !Number.isInteger(port) || port < 1 || port > 65535) {
     input.value = String(current ?? '')
     return
   }
-  if (port === current) return
+  if (port === current) {
+    input.value = String(current ?? '')
+    return
+  }
   emit('set-version-port', version, port)
 }
 
@@ -278,9 +294,10 @@ function onAutoStart(event: Event): void {
             type="number"
             min="1"
             max="65535"
-            :value="ports[version] ?? ''"
+            :value="portValue(version)"
             :disabled="busy"
             title="修改该版本端口（回车或失焦生效，运行中的实例会重启）"
+            @input="onPortInput(version, $event)"
             @change="onPort(version, $event)"
           />
           <template v-else>{{ portOf(version) }}</template>
