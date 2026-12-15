@@ -11,7 +11,8 @@ const PORT_PROPERTY = {
 export const portCommands: CommandDefinition<any, any>[] = [
   {
     name: 'port.inspect',
-    summary: '查询监听指定端口的进程（PID / 进程名 / 是否为不可结束的系统进程）',
+    summary:
+      '查询监听指定端口的进程（PID / 进程名 / 可执行文件路径 / 是否为不可结束的系统进程 / 释放端口的建议 hints）',
     scopes: ['service:read'],
     risk: 'read',
     inputSchema: {

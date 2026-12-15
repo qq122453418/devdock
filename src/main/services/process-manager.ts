@@ -97,11 +97,21 @@ const SERVICE_PROCESS: Record<ServiceKind, string> = {
 }
 
 function portConflictMessage(kind: ServiceKind, port: number, owner: PortOwner | null): string {
+  // Nginx 固定监听 80（D13），冲突时只能释放占用，不能建议改端口
+  const canChangePort = kind !== 'nginx'
   if (!owner) {
-    return `端口 ${port} 已被其他程序占用，请修改 ${label(kind)} 的端口或先停止占用程序`
+    return canChangePort
+      ? `端口 ${port} 已被其他程序占用，请修改 ${label(kind)} 的端口或先停止占用程序`
+      : `端口 ${port} 已被其他程序占用；Nginx 固定监听 ${port}，请先停止占用程序后重试`
   }
   const who = `${owner.name || '未知进程'}，PID ${owner.pid}`
   const isSameService = owner.name.toLowerCase() === SERVICE_PROCESS[kind]
+  if (!canChangePort) {
+    const tail = isSameService
+      ? '。该进程是 nginx.exe，可能是上次退出残留或其他实例，请先结束它后重试'
+      : `；Nginx 固定监听 ${port}，请先停止该程序后重试`
+    return `端口 ${port} 被 ${who} 占用${tail}`
+  }
   const tail = isSameService
     ? `。该进程是 ${SERVICE_PROCESS[kind]}，可能是上次退出残留或其他实例，请先结束它或修改端口`
     : '，请先停止该程序或修改端口'

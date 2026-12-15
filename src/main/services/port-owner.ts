@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { sep } from 'node:path'
+import { runtimeDir } from '../paths'
 
 export interface PortOwner {
   pid: number
@@ -12,6 +14,10 @@ export interface PortOwnerInfo {
   protected: boolean
   /** protected 为 true 时的原因，直接展示给用户 */
   reason?: string
+  /** 占用进程的可执行文件路径；无权限或查询失败时为空 */
+  exePath?: string
+  /** 释放端口的建议步骤，直接展示给用户 */
+  hints: string[]
 }
 
 /** 结束进程时拒绝触碰的系统进程 */
@@ -78,25 +84,62 @@ export async function processPath(pid: number): Promise<string> {
   }
 }
 
+const SELF_REASON = '这是 DevDock 自身进程'
+
 /** 判断进程是否属于系统关键进程或 DevDock 自身 */
-async function protectionOf(owner: PortOwner): Promise<string> {
+function protectionOf(owner: PortOwner, exePath: string): string {
   const name = owner.name.trim().toLowerCase()
   if (owner.pid <= 4 || PROTECTED_NAMES.has(name)) {
-    return '这是 Windows 系统进程，结束它会影响系统，请改用其他端口或停止对应的系统 / 第三方服务'
+    return '这是 Windows 系统进程，结束它会影响系统，请按下面的建议释放端口'
   }
-  if (owner.pid === process.pid) return '这是 DevDock 自身进程'
-  const path = (await processPath(owner.pid)).toLowerCase()
-  if (path && process.execPath && path === process.execPath.toLowerCase()) {
-    return '这是 DevDock 自身进程'
+  if (owner.pid === process.pid) return SELF_REASON
+  if (exePath && process.execPath && exePath.toLowerCase() === process.execPath.toLowerCase()) {
+    return SELF_REASON
   }
   return ''
 }
 
+/**
+ * 按占用者类型给出释放建议：系统进程只能靠停服务、DevDock 自身只能退出、
+ * runtime 下的进程是上次退出残留可直接结束，其余程序交给用户判断。
+ */
+function releaseHints(owner: PortOwner, exePath: string, reason: string): string[] {
+  if (reason === SELF_REASON) {
+    return ['占用端口的是 DevDock 进程本身，请退出 DevDock 后重新打开']
+  }
+  if (reason) {
+    return [
+      '占用者是 Windows 系统进程，不要直接结束它',
+      '常见原因是 IIS 或「World Wide Web 发布服务」（http.sys）在监听该端口',
+      '在「服务」里停止 IIS 相关服务，或用管理员终端执行 net stop http / net stop w3svc 后重试'
+    ]
+  }
+  const runtimePrefix = `${runtimeDir.toLowerCase()}${sep}`
+  if (exePath.toLowerCase().startsWith(runtimePrefix)) {
+    return [
+      '这是 DevDock 管理的运行时进程，通常是上次退出残留',
+      '可以点「结束占用进程」后重试启动'
+    ]
+  }
+  return [
+    '如果这是之前遗留的进程，点「结束占用进程」后重试启动',
+    `如果 ${owner.name || '该程序'} 还要继续使用，请先在它自己的设置里换端口或退出它，再重试启动`
+  ]
+}
+
 export async function inspectPort(port: number): Promise<PortOwnerInfo> {
   const owner = await findPortOwner(port)
-  if (!owner) return { port, owner: null, protected: false }
-  const reason = await protectionOf(owner)
-  return { port, owner, protected: Boolean(reason), reason: reason || undefined }
+  if (!owner) return { port, owner: null, protected: false, hints: [] }
+  const exePath = await processPath(owner.pid)
+  const reason = protectionOf(owner, exePath)
+  return {
+    port,
+    owner,
+    protected: Boolean(reason),
+    reason: reason || undefined,
+    exePath: exePath || undefined,
+    hints: releaseHints(owner, exePath, reason)
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -124,7 +167,7 @@ export async function killPortOwner(port: number, pid: number): Promise<PortOwne
   for (let index = 0; index < 15; index++) {
     await sleep(200)
     const after = await findPortOwner(port)
-    if (!after) return { port, owner: null, protected: false }
+    if (!after) return { port, owner: null, protected: false, hints: [] }
   }
   throw new Error(`进程已结束，但端口 ${port} 仍在监听，请重新检测`)
 }

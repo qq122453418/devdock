@@ -36,6 +36,10 @@ export interface PortOwnerInfo {
   /** 系统关键进程或 DevDock 自身，不可结束 */
   protected: boolean
   reason?: string
+  /** 占用进程的可执行文件路径；无权限或查询失败时为空 */
+  exePath?: string
+  /** 释放端口的建议步骤，直接展示给用户 */
+  hints: string[]
 }
 
 /** 本地 HTTPS 证书状态：mkcert 可执行文件、根证书与系统信任情况 */

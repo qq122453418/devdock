@@ -30,6 +30,7 @@ const killStep = ref(0)
 const portText = ref(String(props.port + 1))
 const applying = ref(false)
 const error = ref('')
+const copied = ref(false)
 
 const title = computed(() => `${LABEL[props.kind]} 启动失败：端口 ${props.port} 被占用`)
 const owner = computed(() => info.value?.owner ?? null)
@@ -72,6 +73,22 @@ async function killOwner(): Promise<void> {
     await load()
   } finally {
     killing.value = false
+  }
+}
+
+async function copyInfo(): Promise<void> {
+  if (!owner.value) return
+  const lines = [
+    `端口 ${props.port} 被 ${owner.value.name || '未知进程'}（PID ${owner.value.pid}）占用`,
+    info.value?.exePath ? `路径：${info.value.exePath}` : '',
+    info.value?.reason ? `说明：${info.value.reason}` : ''
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.filter(Boolean).join('\n'))
+    copied.value = true
+    emit('toast', '占用信息已复制', 'ok')
+  } catch {
+    error.value = '复制失败，请手动选择文本复制'
   }
 }
 
@@ -124,9 +141,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div v-else-if="owner" class="owner">
         <span class="owner-name">{{ owner.name || '未知进程' }}</span>
         <span class="owner-pid">PID {{ owner.pid }}</span>
+        <span v-if="info?.exePath" class="owner-path">{{ info.exePath }}</span>
         <span v-if="info?.protected" class="owner-protected">{{ info.reason }}</span>
+        <button class="ghost tiny copy" @click="copyInfo">{{ copied ? '已复制' : '复制占用信息' }}</button>
       </div>
       <div v-else class="owner free">端口当前已空闲，可直接重试启动。</div>
+
+      <ul v-if="info?.hints.length" class="hints">
+        <li v-for="(hint, index) in info.hints" :key="index">{{ hint }}</li>
+      </ul>
 
       <p v-if="error" class="error">{{ error }}</p>
 
@@ -137,7 +160,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           {{ applying ? '应用中…' : '应用并启动' }}
         </button>
       </div>
-      <p v-else class="hint">Nginx 固定监听 80 端口，不能单独修改；请结束占用程序后重试。</p>
+      <p v-else class="hint">
+        Nginx 固定监听 {{ port }} 端口（本地域名直连需要它），不能单独修改；请按上面的建议释放后点「重试启动」。
+      </p>
 
       <div class="actions">
         <button class="ghost" @click="emit('close')">关闭</button>
@@ -214,6 +239,30 @@ h2 {
 .owner-pid {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.owner-path {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.owner .copy {
+  margin-left: auto;
+}
+
+.hints {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.hints li + li {
+  margin-top: 4px;
 }
 
 .owner-protected {
