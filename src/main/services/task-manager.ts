@@ -15,20 +15,33 @@ import {
 import type { WriteStream } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { getSettings, getSiteTasks, getTaskScripts, setSiteTasks, setTaskScripts } from '../store'
+import {
+  getGlobalTasks,
+  getSettings,
+  getSiteTasks,
+  getTaskScripts,
+  setGlobalTasks,
+  setSiteTasks,
+  setTaskScripts
+} from '../store'
 import { resolveActive, versionDir } from './runtime-manager'
 import { nodeVersionDir, resolveActiveNode } from './node-runtime'
 import { phpIniPath } from './config-generator'
 import { readTail } from './process-manager'
-import { siteTasksLogDir, tasksDataDir } from '../paths'
+import { globalTasksLogDir, siteTasksLogDir, tasksDataDir } from '../paths'
 import { cronError, nextCronAt } from '../../shared/cron'
 import {
+  isAbsoluteTaskDir,
   normalizeTaskCommand,
   normalizeTaskScript,
   splitCommandLine,
   taskDefaultName
 } from '../../shared/site-task'
 import type {
+  GlobalTaskConfig,
+  GlobalTaskInput,
+  GlobalTaskRuntime,
+  GlobalTasksState,
   SiteConfig,
   SiteTaskConfig,
   SiteTaskInput,
@@ -99,8 +112,13 @@ function ensureMeta(taskId: string): TaskMeta {
   return meta
 }
 
-function taskLogFile(taskId: string): string {
-  return join(siteTasksLogDir, `${taskId}.log`)
+function taskLogFile(taskId: string, global: boolean): string {
+  return join(global ? globalTasksLogDir : siteTasksLogDir, `${taskId}.log`)
+}
+
+/** 按任务所在域选日志目录；调用时任务必须还存在（删除前先算好文件路径） */
+function taskLogDirOf(taskId: string): string {
+  return findGlobalTask(taskId) ? globalTasksLogDir : siteTasksLogDir
 }
 
 function pidFilePath(taskId: string): string {
@@ -121,17 +139,20 @@ function rotateLog(file: string): void {
 
 function appendLog(taskId: string, text: string): void {
   try {
-    mkdirSync(siteTasksLogDir, { recursive: true })
-    rotateLog(taskLogFile(taskId))
-    appendFileSync(taskLogFile(taskId), `${text}\n`, 'utf8')
+    const dir = taskLogDirOf(taskId)
+    mkdirSync(dir, { recursive: true })
+    const file = taskLogFile(taskId, dir === globalTasksLogDir)
+    rotateLog(file)
+    appendFileSync(file, `${text}\n`, 'utf8')
   } catch {
     // 日志写失败不阻塞任务
   }
 }
 
 function openTaskLog(taskId: string): WriteStream {
-  mkdirSync(siteTasksLogDir, { recursive: true })
-  const file = taskLogFile(taskId)
+  const dir = taskLogDirOf(taskId)
+  mkdirSync(dir, { recursive: true })
+  const file = taskLogFile(taskId, dir === globalTasksLogDir)
   rotateLog(file)
   const stream = createWriteStream(file, { flags: 'a' })
   // 磁盘满 / 权限变化时不要让日志流把主进程带崩
@@ -147,9 +168,10 @@ function removeFile(file: string): void {
   }
 }
 
-function removeTaskFiles(taskId: string): void {
-  removeFile(taskLogFile(taskId))
-  removeFile(`${taskLogFile(taskId)}.1`)
+function removeTaskFiles(taskId: string, global: boolean): void {
+  const file = taskLogFile(taskId, global)
+  removeFile(file)
+  removeFile(`${file}.1`)
   removeFile(pidFilePath(taskId))
 }
 
@@ -222,8 +244,24 @@ function fileTimeOf(epochMs: number): number {
   return (epochMs + 11644473600000) * 10000
 }
 
-function findTask(id: string): SiteTaskConfig | undefined {
+/** 任务二选一：站点任务（挂在站点下）与全局任务（自带执行目录） */
+type AnyTask = SiteTaskConfig | GlobalTaskConfig
+
+function isGlobalTask(task: AnyTask): task is GlobalTaskConfig {
+  return 'cwd' in task
+}
+
+function findSiteTask(id: string): SiteTaskConfig | undefined {
   return getSiteTasks().find((task) => task.id === id)
+}
+
+function findGlobalTask(id: string): GlobalTaskConfig | undefined {
+  return getGlobalTasks().find((task) => task.id === id)
+}
+
+/** 运行态按任务 id 定位，两个域共用一套队列 / 调度，id 全局唯一 */
+function findTask(id: string): AnyTask | undefined {
+  return findSiteTask(id) ?? findGlobalTask(id)
 }
 
 function findSite(siteId: string): SiteConfig | undefined {
@@ -240,7 +278,7 @@ function findScript(id: string): TaskScriptConfig | undefined {
  * - 引用脚本：执行器取脚本，命令取任务覆盖值（非空）或脚本最新命令（空）。
  * 脚本已被删除时报错，不静默执行空命令。
  */
-function resolveTaskUse(task: SiteTaskConfig): { runner: SiteTaskRunner; command: string } {
+function resolveTaskUse(task: AnyTask): { runner: SiteTaskRunner; command: string } {
   if (!task.scriptId) return { runner: task.runner, command: task.command }
   const script = findScript(task.scriptId)
   if (!script) throw new Error('引用的脚本不存在，请编辑任务重新选择脚本')
@@ -248,7 +286,7 @@ function resolveTaskUse(task: SiteTaskConfig): { runner: SiteTaskRunner; command
 }
 
 /** 任务实际使用的执行器；脚本缺失时退回任务自身字段，用于停进程等清理路径 */
-function effectiveRunner(task: SiteTaskConfig): SiteTaskRunner {
+function effectiveRunner(task: AnyTask): SiteTaskRunner {
   if (!task.scriptId) return task.runner
   return findScript(task.scriptId)?.runner ?? task.runner
 }
@@ -262,41 +300,67 @@ interface RunSpec {
   command: string
 }
 
+/** 全局任务的执行目录：必须是绝对路径且存在，执行前再校验一次 */
+function ensureGlobalCwd(cwd: string): string {
+  if (!isAbsoluteTaskDir(cwd)) throw new Error(`执行目录必须是绝对路径：${cwd}`)
+  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Error(`执行目录不存在：${cwd}`)
+  return cwd
+}
+
 /**
  * 按任务的执行器拼出可执行文件与参数：
  * - php：站点 PHP 版本（空则默认 PHP）的 php.exe，存在 gen ini 时加 -c；
- * - node：站点绑定的 Node 版本（空则默认 Node）的 node.exe。
- * 两者都只拆分参数，不经过 shell；工作目录统一为站点项目目录。
+ * - node：站点绑定的 Node 版本（空则默认 Node）的 node.exe；
+ * - 全局任务不读站点字段，直接用默认 PHP / 默认 Node。
+ * 两者都只拆分参数，不经过 shell；工作目录为站点项目目录或全局任务的 cwd。
  */
-function taskSpec(task: SiteTaskConfig): RunSpec {
-  const site = findSite(task.siteId)
-  if (!site) throw new Error('站点不存在或已被删除')
-  const cwd = site.projectDir
-  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
-    throw new Error(`项目目录不存在：${cwd}`)
+function taskSpec(task: AnyTask): RunSpec {
+  const global = isGlobalTask(task)
+  let cwd: string
+  let nodeVersion: string
+  let phpVersion: string
+  if (isGlobalTask(task)) {
+    cwd = ensureGlobalCwd(task.cwd)
+    nodeVersion = resolveActiveNode()
+    phpVersion = resolveActive('php')
+  } else {
+    const site = findSite(task.siteId)
+    if (!site) throw new Error('站点不存在或已被删除')
+    cwd = site.projectDir
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+      throw new Error(`项目目录不存在：${cwd}`)
+    }
+    nodeVersion = site.nodeVersion || resolveActiveNode()
+    phpVersion = site.phpVersion || resolveActive('php')
   }
   const use = resolveTaskUse(task)
   const userArgs = splitCommandLine(use.command)
   if (!userArgs.length) throw new Error('任务命令为空')
 
   if (use.runner === 'node') {
-    const version = site.nodeVersion || resolveActiveNode()
-    if (!version) throw new Error('没有可用的 Node，请先安装 Node 或在站点里绑定版本')
-    const exe = join(nodeVersionDir(version), 'node.exe')
-    if (!existsSync(exe)) throw new Error(`Node ${version} 未安装或缺少 node.exe`)
-    return { exe, args: userArgs, cwd, version, command: use.command }
+    if (!nodeVersion) {
+      throw new Error(
+        global ? '没有可用的 Node，请先安装 Node' : '没有可用的 Node，请先安装 Node 或在站点里绑定版本'
+      )
+    }
+    const exe = join(nodeVersionDir(nodeVersion), 'node.exe')
+    if (!existsSync(exe)) throw new Error(`Node ${nodeVersion} 未安装或缺少 node.exe`)
+    return { exe, args: userArgs, cwd, version: nodeVersion, command: use.command }
   }
 
-  const version = site.phpVersion || resolveActive('php')
-  if (!version) throw new Error('没有可用的 PHP，请先安装 PHP 或在站点里选择版本')
-  const exe = join(versionDir('php', version), 'php.exe')
-  if (!existsSync(exe)) throw new Error(`PHP ${version} 未安装或缺少 php.exe`)
-  const ini = phpIniPath(version)
+  if (!phpVersion) {
+    throw new Error(
+      global ? '没有可用的 PHP，请先安装 PHP' : '没有可用的 PHP，请先安装 PHP 或在站点里选择版本'
+    )
+  }
+  const exe = join(versionDir('php', phpVersion), 'php.exe')
+  if (!existsSync(exe)) throw new Error(`PHP ${phpVersion} 未安装或缺少 php.exe`)
+  const ini = phpIniPath(phpVersion)
   const args = existsSync(ini) ? ['-c', ini, ...userArgs] : userArgs
-  return { exe, args, cwd, version, command: use.command }
+  return { exe, args, cwd, version: phpVersion, command: use.command }
 }
 
-function safeNextRun(task: SiteTaskConfig, from: number): number | undefined {
+function safeNextRun(task: AnyTask, from: number): number | undefined {
   try {
     return nextCronAt(task.cron, from)
   } catch (error) {
@@ -305,7 +369,10 @@ function safeNextRun(task: SiteTaskConfig, from: number): number | undefined {
   }
 }
 
-function buildRuntime(task: SiteTaskConfig): SiteTaskRuntime {
+/** 站点任务与全局任务共用的运行态字段，差异字段由调用方补 */
+type RuntimeCore = Omit<SiteTaskRuntime, 'siteId'>
+
+function buildRuntimeCore(task: AnyTask): RuntimeCore {
   const meta = ensureMeta(task.id)
   const queue = queues.get(task.id)
   const cron = cronRuns.get(task.id)
@@ -324,7 +391,6 @@ function buildRuntime(task: SiteTaskConfig): SiteTaskRuntime {
       : Boolean(cron)
   return {
     taskId: task.id,
-    siteId: task.siteId,
     kind: task.kind,
     running,
     pid: task.kind === 'queue' ? queue?.pid : cron?.pid,
@@ -334,8 +400,16 @@ function buildRuntime(task: SiteTaskConfig): SiteTaskRuntime {
     lastExitCode: meta.lastExitCode,
     lastError: lastError || undefined,
     restarts: task.kind === 'queue' ? meta.restarts : 0,
-    logFile: taskLogFile(task.id)
+    logFile: taskLogFile(task.id, isGlobalTask(task))
   }
+}
+
+function buildRuntime(task: SiteTaskConfig): SiteTaskRuntime {
+  return { ...buildRuntimeCore(task), siteId: task.siteId }
+}
+
+function buildGlobalRuntime(task: GlobalTaskConfig): GlobalTaskRuntime {
+  return { ...buildRuntimeCore(task), cwd: task.cwd }
 }
 
 export function taskState(siteId?: string): SiteTasksState {
@@ -344,6 +418,12 @@ export function taskState(siteId?: string): SiteTasksState {
     .sort((a, b) => a.createdAt - b.createdAt)
   const scripts = [...getTaskScripts()].sort((a, b) => a.createdAt - b.createdAt)
   return { tasks, runtimes: tasks.map(buildRuntime), scripts }
+}
+
+export function globalTaskState(): GlobalTasksState {
+  const tasks = [...getGlobalTasks()].sort((a, b) => a.createdAt - b.createdAt)
+  const scripts = [...getTaskScripts()].sort((a, b) => a.createdAt - b.createdAt)
+  return { tasks, runtimes: tasks.map(buildGlobalRuntime), scripts }
 }
 
 export function validateTaskInput(input: SiteTaskInput): {
@@ -448,6 +528,128 @@ export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
   return taskState()
 }
 
+const GLOBAL_TASK_MAX = 200
+
+/** 全局任务校验：执行目录必填、绝对路径且存在；其余规则与站点任务一致 */
+export function validateGlobalTaskInput(input: GlobalTaskInput): {
+  kind: GlobalTaskConfig['kind']
+  runner: SiteTaskRunner
+  scriptId: string
+  name: string
+  command: string
+  cwd: string
+  cron: string
+} {
+  const kind = input.kind === 'cron' || input.kind === 'queue' ? input.kind : null
+  if (!kind) throw new Error('任务类型只能是 cron 或 queue')
+  const cwd = typeof input.cwd === 'string' ? input.cwd.trim() : ''
+  if (!cwd) throw new Error('请填写执行目录')
+  if (!isAbsoluteTaskDir(cwd)) throw new Error('执行目录必须是绝对路径，例如 D:\\code\\tools')
+  if (!existsSync(cwd)) throw new Error(`执行目录不存在：${cwd}`)
+  if (!statSync(cwd).isDirectory()) throw new Error(`执行目录不是文件夹：${cwd}`)
+  let runner: SiteTaskRunner = input.runner === 'node' ? 'node' : 'php'
+  const scriptId = typeof input.scriptId === 'string' ? input.scriptId.trim() : ''
+  let command = ''
+  if (scriptId) {
+    const script = findScript(scriptId)
+    if (!script) throw new Error('引用的脚本不存在，请重新选择脚本')
+    runner = script.runner
+    const override = typeof input.command === 'string' ? input.command.trim() : ''
+    if (override) {
+      command = normalizeTaskCommand(override)
+      if (!command) throw new Error('覆盖命令不能包含换行或空字符（最多 2000 字符）')
+    }
+  } else {
+    command = normalizeTaskCommand(input.command)
+    if (!command) throw new Error('任务命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
+  }
+  const rawName = typeof input.name === 'string' ? input.name.trim() : ''
+  if (rawName.length > 40) throw new Error('任务名称最多 40 个字符')
+  const name = rawName || taskDefaultName(kind)
+  let cron = ''
+  if (kind === 'cron') {
+    cron = typeof input.cron === 'string' ? input.cron.trim() : ''
+    const invalid = cronError(cron)
+    if (invalid) throw new Error(`cron 表达式无效：${invalid}`)
+  }
+  const tasks = getGlobalTasks()
+  const duplicate = tasks.find((task) => task.name === name && task.id !== input.id)
+  if (duplicate) throw new Error(`已有同名全局任务「${name}」`)
+  if (!input.id && tasks.length >= GLOBAL_TASK_MAX) {
+    throw new Error(`全局任务最多 ${GLOBAL_TASK_MAX} 条，请先删除不用的任务`)
+  }
+  return { kind, runner, scriptId, name, command, cwd, cron }
+}
+
+export async function saveGlobalTask(input: GlobalTaskInput): Promise<GlobalTasksState> {
+  const { kind, runner, scriptId, name, command, cwd, cron } = validateGlobalTaskInput(input)
+  const tasks = getGlobalTasks()
+  const existing = input.id ? tasks.find((task) => task.id === input.id) : undefined
+  if (input.id && !existing) throw new Error(`任务不存在：${input.id}`)
+
+  const now = Date.now()
+  const task: GlobalTaskConfig = {
+    id: existing?.id ?? randomUUID(),
+    kind,
+    runner,
+    scriptId,
+    name,
+    command,
+    cwd,
+    cron: kind === 'cron' ? cron : '',
+    enabled: kind === 'cron' ? input.enabled !== false : false,
+    autoStart: kind === 'queue' ? input.autoStart !== false : false,
+    autoRestart: kind === 'queue' ? input.autoRestart !== false : false,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now
+  }
+
+  const next = existing ? tasks.map((item) => (item.id === task.id ? task : item)) : [...tasks, task]
+  setGlobalTasks(next)
+
+  if (kind === 'cron') {
+    if (task.enabled) {
+      const at = safeNextRun(task, Date.now())
+      if (at) nextRuns.set(task.id, at)
+    } else {
+      nextRuns.delete(task.id)
+    }
+  } else {
+    nextRuns.delete(task.id)
+  }
+
+  const wasQueueRunning = Boolean(queues.get(task.id) && !queues.get(task.id)!.stopping)
+  const specChanged = Boolean(
+    existing &&
+      (existing.command !== command ||
+        existing.runner !== runner ||
+        existing.scriptId !== scriptId ||
+        existing.cwd !== cwd)
+  )
+  if (existing?.kind === 'cron' && kind === 'queue') {
+    await stopCronRun(task.id)
+  }
+  if (existing?.kind === 'queue' && (kind !== 'queue' || specChanged)) {
+    await stopQueueInternal(task.id)
+  }
+  if (existing?.kind === 'queue' && kind === 'queue' && specChanged && wasQueueRunning) {
+    await startQueueInternal(task.id)
+  }
+  ensureMeta(task.id).lastError = ''
+  return globalTaskState()
+}
+
+export async function removeGlobalTask(id: string): Promise<GlobalTasksState> {
+  if (!findGlobalTask(id)) throw new Error(`任务不存在：${id}`)
+  await stopQueueInternal(id)
+  await stopCronRun(id)
+  nextRuns.delete(id)
+  metas.delete(id)
+  setGlobalTasks(getGlobalTasks().filter((item) => item.id !== id))
+  removeTaskFiles(id, true)
+  return globalTaskState()
+}
+
 async function stopCronRun(taskId: string): Promise<void> {
   const run = cronRuns.get(taskId)
   if (!run) return
@@ -481,9 +683,15 @@ async function stopQueueInternal(taskId: string): Promise<void> {
 }
 
 export async function stopQueue(id: string): Promise<SiteTasksState> {
-  if (!findTask(id)) throw new Error(`任务不存在：${id}`)
+  if (!findSiteTask(id)) throw new Error(`任务不存在：${id}`)
   await stopQueueInternal(id)
   return taskState()
+}
+
+export async function stopGlobalQueue(id: string): Promise<GlobalTasksState> {
+  if (!findGlobalTask(id)) throw new Error(`任务不存在：${id}`)
+  await stopQueueInternal(id)
+  return globalTaskState()
 }
 
 function scheduleRestart(taskId: string): void {
@@ -531,12 +739,12 @@ function handleQueueExit(
   scheduleRestart(taskId)
 }
 
-async function startQueueInternal(id: string): Promise<SiteTasksState> {
+async function startQueueInternal(id: string): Promise<void> {
   const task = findTask(id)
   if (!task) throw new Error(`任务不存在：${id}`)
   if (task.kind !== 'queue') throw new Error('只有队列任务可以作为常驻进程启动')
   const existing = queues.get(id)
-  if (existing && !existing.stopping) return taskState()
+  if (existing && !existing.stopping) return
 
   shuttingDown = false
   let spec: RunSpec
@@ -590,14 +798,21 @@ async function startQueueInternal(id: string): Promise<SiteTasksState> {
   }, 60_000)
   child.once('error', (error) => handleQueueExit(id, entry, null, error))
   child.once('exit', (code) => handleQueueExit(id, entry, code, null))
-  return taskState()
 }
 
 export async function startQueue(id: string): Promise<SiteTasksState> {
-  return startQueueInternal(id)
+  if (!findSiteTask(id)) throw new Error(`任务不存在：${id}`)
+  await startQueueInternal(id)
+  return taskState()
 }
 
-function runCron(task: SiteTaskConfig): Promise<void> {
+export async function startGlobalQueue(id: string): Promise<GlobalTasksState> {
+  if (!findGlobalTask(id)) throw new Error(`任务不存在：${id}`)
+  await startQueueInternal(id)
+  return globalTaskState()
+}
+
+function runCron(task: AnyTask): Promise<void> {
   return new Promise((resolve, reject) => {
     if (cronRuns.has(task.id)) {
       reject(new Error('任务正在执行'))
@@ -676,17 +891,32 @@ function runCron(task: SiteTaskConfig): Promise<void> {
 }
 
 export async function runTaskNow(id: string): Promise<SiteTasksState> {
-  const task = findTask(id)
+  const task = findSiteTask(id)
   if (!task) throw new Error(`任务不存在：${id}`)
-  if (task.kind === 'queue') return startQueueInternal(id)
+  if (task.kind === 'queue') {
+    await startQueueInternal(id)
+    return taskState()
+  }
   if (cronRuns.has(id)) throw new Error('任务正在执行，请等待本次结束后再试')
   await runCron(task)
   return taskState()
 }
 
+export async function runGlobalTaskNow(id: string): Promise<GlobalTasksState> {
+  const task = findGlobalTask(id)
+  if (!task) throw new Error(`任务不存在：${id}`)
+  if (task.kind === 'queue') {
+    await startQueueInternal(id)
+    return globalTaskState()
+  }
+  if (cronRuns.has(id)) throw new Error('任务正在执行，请等待本次结束后再试')
+  await runCron(task)
+  return globalTaskState()
+}
+
 function tick(): void {
   const now = Date.now()
-  for (const task of getSiteTasks()) {
+  for (const task of [...getSiteTasks(), ...getGlobalTasks()]) {
     if (task.kind !== 'cron' || !task.enabled) {
       nextRuns.delete(task.id)
       continue
@@ -726,7 +956,7 @@ export function stopScheduler(): void {
 
 export function startAutoTasks(): void {
   shuttingDown = false
-  for (const task of getSiteTasks()) {
+  for (const task of [...getSiteTasks(), ...getGlobalTasks()]) {
     if (task.kind !== 'queue' || !task.autoStart) continue
     if (queues.get(task.id)) continue
     void startQueueInternal(task.id).catch((error) => {
@@ -771,20 +1001,20 @@ export async function stopAllTasks(): Promise<void> {
 }
 
 export async function removeTask(id: string): Promise<SiteTasksState> {
-  const task = findTask(id)
+  const task = findSiteTask(id)
   if (!task) throw new Error(`任务不存在：${id}`)
   await stopQueueInternal(id)
   await stopCronRun(id)
   nextRuns.delete(id)
   metas.delete(id)
   setSiteTasks(getSiteTasks().filter((item) => item.id !== id))
-  removeTaskFiles(id)
+  removeTaskFiles(id, false)
   return taskState()
 }
 
 /** 脚本保存后，引用它的运行中队列按新命令 / 执行器重启；定时任务下次执行自动读最新值 */
 async function restartScriptQueues(scriptId: string): Promise<void> {
-  for (const task of getSiteTasks()) {
+  for (const task of [...getSiteTasks(), ...getGlobalTasks()]) {
     if (task.scriptId !== scriptId || task.kind !== 'queue') continue
     const entry = queues.get(task.id)
     if (!entry || entry.stopping) continue
@@ -846,7 +1076,7 @@ export async function removeScript(id: string): Promise<SiteTasksState> {
   const scripts = getTaskScripts()
   const script = scripts.find((item) => item.id === id)
   if (!script) throw new Error(`脚本不存在：${id}`)
-  const references = getSiteTasks().filter((task) => task.scriptId === id)
+  const references = [...getSiteTasks(), ...getGlobalTasks()].filter((task) => task.scriptId === id)
   if (references.length) {
     const names = references.map((task) => task.name).join('、')
     throw new Error(`脚本「${script.name}」正被任务引用（${names}），请先解除引用`)
@@ -862,7 +1092,7 @@ export async function stopSiteTasks(siteId: string): Promise<void> {
     else await stopCronRun(task.id)
     nextRuns.delete(task.id)
     metas.delete(task.id)
-    removeTaskFiles(task.id)
+    removeTaskFiles(task.id, false)
   }
   if (tasks.length) {
     setSiteTasks(getSiteTasks().filter((task) => task.siteId !== siteId))
@@ -886,12 +1116,9 @@ export async function restartSiteQueues(siteId: string): Promise<void> {
 
 /** 删除某个 PHP 版本前，停止使用该版本（含回落到默认版本）的 PHP 队列与正在执行的定时任务 */
 export async function stopTasksUsingPhp(version: string): Promise<void> {
-  for (const task of getSiteTasks()) {
+  for (const task of [...getSiteTasks(), ...getGlobalTasks()]) {
     if (effectiveRunner(task) !== 'php') continue
-    const site = findSite(task.siteId)
-    if (!site) continue
-    const resolved = site.phpVersion || resolveActive('php')
-    if (resolved !== version) continue
+    if (!taskUsesPhpVersion(task, version)) continue
     if (task.kind === 'queue') await stopQueueInternal(task.id)
     else await stopCronRun(task.id)
   }
@@ -899,15 +1126,27 @@ export async function stopTasksUsingPhp(version: string): Promise<void> {
 
 /** 删除某个 Node 版本前，停止使用该版本（含回落到默认版本）的 Node 队列与正在执行的定时任务 */
 export async function stopTasksUsingNode(version: string): Promise<void> {
-  for (const task of getSiteTasks()) {
+  for (const task of [...getSiteTasks(), ...getGlobalTasks()]) {
     if (effectiveRunner(task) !== 'node') continue
-    const site = findSite(task.siteId)
-    if (!site) continue
-    const resolved = site.nodeVersion || resolveActiveNode()
-    if (resolved !== version) continue
+    if (!taskUsesNodeVersion(task, version)) continue
     if (task.kind === 'queue') await stopQueueInternal(task.id)
     else await stopCronRun(task.id)
   }
+}
+
+/** 全局任务固定用默认版本；站点任务用站点绑定版本，未绑定回落到默认版本 */
+function taskUsesPhpVersion(task: AnyTask, version: string): boolean {
+  if (isGlobalTask(task)) return resolveActive('php') === version
+  const site = findSite(task.siteId)
+  if (!site) return false
+  return (site.phpVersion || resolveActive('php')) === version
+}
+
+function taskUsesNodeVersion(task: AnyTask, version: string): boolean {
+  if (isGlobalTask(task)) return resolveActiveNode() === version
+  const site = findSite(task.siteId)
+  if (!site) return false
+  return (site.nodeVersion || resolveActiveNode()) === version
 }
 
 /** 应用崩溃后清理遗留队列：pid 与可执行文件、创建时间都对得上才结束，避免误杀复用 pid */
@@ -945,5 +1184,5 @@ export async function cleanupStaleQueues(): Promise<void> {
 export function readTaskLog(id: string, lines: number): string {
   if (!TASK_ID_PATTERN.test(id)) return ''
   const count = Math.min(2000, Math.max(1, Math.round(Number(lines) || 300)))
-  return readTail(taskLogFile(id), count)
+  return readTail(taskLogFile(id, Boolean(findGlobalTask(id))), count)
 }

@@ -28,6 +28,8 @@ export const tasksDataDir = join(dataDir, 'tasks')
 export const apiClientDir = join(dataDir, 'api-client')
 /** 站点任务日志：logs/site-tasks/<taskId>.log */
 export const siteTasksLogDir = join(logsDir, 'site-tasks')
+/** 全局任务日志：logs/global-tasks/<taskId>.log */
+export const globalTasksLogDir = join(logsDir, 'global-tasks')
 export const mysqlDataRoot = join(dataDir, 'mysql')
 /** MySQL datadir 按版本隔离，避免不同大版本共用数据目录 */
 export function mysqlDataDir(version: string): string {
@@ -74,6 +76,7 @@ export function initDirs(): void {
     tasksDataDir,
     apiClientDir,
     siteTasksLogDir,
+    globalTasksLogDir,
     mysqlDataRoot,
     redisDataRoot,
     mongoDataRoot,

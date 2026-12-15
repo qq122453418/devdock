@@ -5,12 +5,13 @@ import { locationBlock } from '../shared/rewrite'
 import { normalizeNotes } from '../shared/notes'
 import { normalizeSyncConfig } from '../shared/sync'
 import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, normalizePublicDir } from '../shared/site'
-import { normalizeSiteTask, normalizeTaskScript } from '../shared/site-task'
+import { normalizeGlobalTask, normalizeSiteTask, normalizeTaskScript } from '../shared/site-task'
 import type {
   AppConfig,
   AppPreferences,
   CatalogCache,
   CatalogItem,
+  GlobalTaskConfig,
   MysqlConfig,
   NodeCatalogItem,
   PgConfig,
@@ -35,6 +36,8 @@ export interface Settings {
   sites: SiteConfig[]
   /** 站点级定时任务 / 队列进程 */
   siteTasks: SiteTaskConfig[]
+  /** 全局定时任务 / 队列进程：不依赖站点，自带执行目录 */
+  globalTasks: GlobalTaskConfig[]
   /** 脚本库：可被站点任务复用的命令 */
   taskScripts: TaskScriptConfig[]
   /** PHP 版本 → fastcgi 端口；由分配器维护 */
@@ -138,6 +141,7 @@ const DEFAULTS: Settings = {
   active: { nginx: '', php: '', mysql: '', redis: '', mongodb: '', postgresql: '' },
   sites: [],
   siteTasks: [],
+  globalTasks: [],
   taskScripts: [],
   phpPorts: {},
   phpConfigs: {},
@@ -185,6 +189,7 @@ function defaults(): Settings {
     active: { ...DEFAULTS.active },
     sites: [],
     siteTasks: [],
+    globalTasks: [],
     taskScripts: [],
     phpPorts: {},
     phpConfigs: {},
@@ -349,6 +354,19 @@ function normalizeSiteTasks(raw: unknown, siteIds: Set<string>): SiteTaskConfig[
   const tasks: SiteTaskConfig[] = []
   for (const item of raw) {
     const task = normalizeSiteTask(item, siteIds, seen)
+    if (task) tasks.push(task)
+    if (tasks.length >= 200) break
+  }
+  return tasks
+}
+
+/** 全局任务归一化：丢弃字段非法、cwd 非绝对路径与重复 id 的条目 */
+function normalizeGlobalTasks(raw: unknown): GlobalTaskConfig[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const tasks: GlobalTaskConfig[] = []
+  for (const item of raw) {
+    const task = normalizeGlobalTask(item, seen)
     if (task) tasks.push(task)
     if (tasks.length >= 200) break
   }
@@ -563,6 +581,7 @@ export function getSettings(): Settings {
         active: { ...DEFAULTS.active, ...raw.active },
         sites,
         siteTasks: normalizeSiteTasks(raw.siteTasks, new Set(sites.map((site) => site.id))),
+        globalTasks: normalizeGlobalTasks(raw.globalTasks),
         taskScripts: normalizeTaskScripts(raw.taskScripts),
         phpPorts: normalizePhpPorts(raw.phpPorts),
         phpConfigs: normalizePhpConfigs(raw.phpConfigs),
@@ -677,6 +696,19 @@ export function setSites(sites: SiteConfig[]): void {
 
 export function getSiteTasks(): SiteTaskConfig[] {
   return getSettings().siteTasks
+}
+
+export function getGlobalTasks(): GlobalTaskConfig[] {
+  return getSettings().globalTasks
+}
+
+/** 保存全局任务；内容不变时不写盘 */
+export function setGlobalTasks(tasks: GlobalTaskConfig[]): void {
+  const settings = getSettings()
+  const next = normalizeGlobalTasks(tasks)
+  if (JSON.stringify(settings.globalTasks) === JSON.stringify(next)) return
+  settings.globalTasks = next
+  persist()
 }
 
 /** 脚本库；界面与命令层只读使用 */

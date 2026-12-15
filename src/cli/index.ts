@@ -513,6 +513,51 @@ function scriptRefParams(args: ParsedArgs): Record<string, unknown> {
   return { ref: required(value, '缺少脚本 id 或名称') }
 }
 
+function globalTaskRefParams(args: ParsedArgs): Record<string, unknown> {
+  const value = args.words[2] ?? flag(args, 'id') ?? flag(args, 'name')
+  return { ref: required(value, '缺少全局任务 id 或名称') }
+}
+
+async function globalTaskInput(
+  args: ParsedArgs,
+  info: ControlFile,
+  base?: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const next: Record<string, unknown> = base ? { ...base } : {}
+  if (flag(args, 'id')) next.id = flag(args, 'id')
+  if (flag(args, 'kind')) next.kind = flag(args, 'kind')
+  if (flag(args, 'cwd')) next.cwd = flag(args, 'cwd')
+  if (flag(args, 'runner')) next.runner = flag(args, 'runner')
+  if (flag(args, 'script') !== undefined) {
+    const value = flag(args, 'script') ?? ''
+    next.scriptId = value ? await resolveScriptId(info, value) : ''
+  }
+  if (flag(args, 'name')) next.name = flag(args, 'name')
+  if (flag(args, 'command') !== undefined) next.command = flag(args, 'command')
+  if (flag(args, 'cron') !== undefined) next.cron = flag(args, 'cron')
+  if (args.boolean.has('enable')) next.enabled = true
+  if (args.boolean.has('disable')) next.enabled = false
+  if (args.boolean.has('auto-start')) next.autoStart = true
+  if (args.boolean.has('no-auto-start')) next.autoStart = false
+  if (args.boolean.has('auto-restart')) next.autoRestart = true
+  if (args.boolean.has('no-auto-restart')) next.autoRestart = false
+  return next
+}
+
+async function loadGlobalTask(args: ParsedArgs, info: ControlFile): Promise<Record<string, unknown>> {
+  const result = await rpc(info, 'globalTask.list', {}, {})
+  if (!result.ok) throw new CliError(result.error.code, result.error.message)
+  const tasks = (result.data as { tasks?: Array<Record<string, unknown>> }).tasks ?? []
+  const value = required(
+    args.words[2] ?? flag(args, 'id') ?? flag(args, 'name'),
+    '缺少全局任务 id 或名称'
+  )
+  const matches = tasks.filter((task) => task.id === value || task.name === value)
+  if (!matches.length) throw new Error(`全局任务不存在：${value}`)
+  if (matches.length > 1) throw new Error('存在多个同名全局任务，请提供 id')
+  return matches[0]
+}
+
 async function loadTask(args: ParsedArgs, info: ControlFile): Promise<Record<string, unknown>> {
   const site = flag(args, 'site')
   const result = await rpc(info, 'task.list', site ? { site } : {}, {})
@@ -765,6 +810,40 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           }
         default:
           throw new Error('用法：devdock task <list|get|add|update|remove|run|start|stop|log>')
+      }
+    case 'gtask':
+      switch (sub) {
+        case 'list':
+          return { command: 'globalTask.list', params: {} }
+        case 'add': {
+          const task = await globalTaskInput(args, info)
+          if (!task.cwd) throw new Error('缺少 --cwd（执行目录，绝对路径且必须存在）')
+          if (!task.kind) throw new Error('缺少 --kind（cron / queue）')
+          if (!task.name) throw new Error('缺少 --name')
+          if (!task.scriptId && !task.command) {
+            throw new Error('缺少 --command（传给 php.exe / node.exe 的参数），或用 --script 引用脚本库')
+          }
+          return { command: 'globalTask.save', params: { task } }
+        }
+        case 'update': {
+          const current = await loadGlobalTask(args, info)
+          const task = await globalTaskInput(args, info, current)
+          return { command: 'globalTask.save', params: { task } }
+        }
+        case 'get':
+          return { command: 'globalTask.get', params: globalTaskRefParams(args) }
+        case 'remove':
+        case 'run':
+        case 'start':
+        case 'stop':
+          return { command: `globalTask.${sub}`, params: globalTaskRefParams(args) }
+        case 'log':
+          return {
+            command: 'globalTask.log',
+            params: { ...globalTaskRefParams(args), lines: numberFlag(args, 'lines') }
+          }
+        default:
+          throw new Error('用法：devdock gtask <list|get|add|update|remove|run|start|stop|log>')
       }
     case 'script':
       switch (sub) {
@@ -1412,6 +1491,11 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   task remove <任务> --confirm <任务名>
   task run|start|stop <任务>
   task log <任务> [--lines 200]
+  gtask list | gtask add --cwd <绝对目录> --kind cron|queue --name <名称> --command <参数>
+  gtask add ... [--runner php|node] [--script <脚本 id|名称>]   不依赖站点的全局任务
+  gtask update <任务> [--cwd ...] [--command ...] [--cron ...] [--enable|--disable]
+  gtask get|remove|run|start|stop|log <任务> [--lines 200]
+  gtask remove <任务> --confirm <任务名>
   db overview|list|tables <库>|table <库> <表>
   db query "<只读 SQL>" [--database 库]
   db query-write "<SQL>" --database 库 --confirm <库>

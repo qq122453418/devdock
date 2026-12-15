@@ -379,6 +379,64 @@ export interface SiteTasksState {
   scripts: TaskScriptConfig[]
 }
 
+/** 全局任务：不依赖站点的定时任务 / 队列，必须指定执行目录 */
+export interface GlobalTaskConfig {
+  id: string
+  kind: SiteTaskKind
+  /** 执行器；缺省 php。引用脚本时以脚本为准 */
+  runner: SiteTaskRunner
+  /** 引用的脚本库 id；空串表示任务自带命令 */
+  scriptId: string
+  name: string
+  /** 传给 php.exe / node.exe 的参数；引用脚本且为空表示跟随脚本最新命令 */
+  command: string
+  /** 执行目录：绝对路径，保存时要求存在 */
+  cwd: string
+  cron: string
+  enabled: boolean
+  autoStart: boolean
+  autoRestart: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface GlobalTaskInput {
+  id?: string
+  kind: SiteTaskKind
+  runner?: SiteTaskRunner
+  scriptId?: string
+  name: string
+  command: string
+  cwd: string
+  cron?: string
+  enabled?: boolean
+  autoStart?: boolean
+  autoRestart?: boolean
+}
+
+export interface GlobalTaskRuntime {
+  taskId: string
+  kind: SiteTaskKind
+  /** 执行目录，界面直接展示 */
+  cwd: string
+  running: boolean
+  pid?: number
+  startedAt?: number
+  nextRunAt?: number
+  lastRunAt?: number
+  lastExitCode?: number
+  lastError?: string
+  restarts: number
+  logFile: string
+}
+
+export interface GlobalTasksState {
+  tasks: GlobalTaskConfig[]
+  runtimes: GlobalTaskRuntime[]
+  /** 脚本库，与站点任务共用 */
+  scripts: TaskScriptConfig[]
+}
+
 export interface HostsStatus {
   path: string
   writable: boolean
@@ -1150,6 +1208,14 @@ export interface DevDockApi {
   taskLog(id: string, lines: number): Promise<string>
   scriptSave(input: TaskScriptInput): Promise<SiteTasksState>
   scriptRemove(id: string): Promise<SiteTasksState>
+  globalTasksList(): Promise<GlobalTasksState>
+  globalTaskSave(input: GlobalTaskInput): Promise<GlobalTasksState>
+  globalTaskRemove(id: string): Promise<GlobalTasksState>
+  globalTaskRun(id: string): Promise<GlobalTasksState>
+  globalTaskStart(id: string): Promise<GlobalTasksState>
+  globalTaskStop(id: string): Promise<GlobalTasksState>
+  globalTaskLog(id: string, lines: number): Promise<string>
+  globalTaskOpenDir(id: string): Promise<void>
   apiState(): Promise<ApiState>
   apiSaveCollection(collection: ApiCollection): Promise<ApiState>
   apiReorderCollections(ids: string[]): Promise<ApiState>

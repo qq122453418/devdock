@@ -1,4 +1,10 @@
-import type { SiteTaskConfig, SiteTaskKind, SiteTaskRunner, TaskScriptConfig } from './types'
+import type {
+  GlobalTaskConfig,
+  SiteTaskConfig,
+  SiteTaskKind,
+  SiteTaskRunner,
+  TaskScriptConfig
+} from './types'
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const COMMAND_MAX = 2000
@@ -93,6 +99,60 @@ export function normalizeSiteTask(
     scriptId,
     name: nameText || taskDefaultName(kind),
     command,
+    cron: kind === 'cron' ? cronText : '',
+    enabled: kind === 'cron' ? value.enabled !== false : false,
+    autoStart: kind === 'queue' ? value.autoStart !== false : false,
+    autoRestart: kind === 'queue' ? value.autoRestart !== false : false,
+    createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : now,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : now
+  }
+}
+
+/**
+ * 判断是否为 Windows 绝对路径（盘符或 UNC）。全局任务的执行目录只接受这两种写法，
+ * 不接受相对路径与环境变量，避免执行时落到别处。
+ */
+export function isAbsoluteTaskDir(value: string): boolean {
+  return /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(value)
+}
+
+/**
+ * 读取 settings 时的全局任务归一化：非法条目返回 null（丢弃）。
+ * 与站点任务不同，必须带绝对路径 `cwd`；目录是否存在交给保存与执行时校验，
+ * 这里只保留配置，避免目录临时不可用时把任务丢掉。
+ */
+export function normalizeGlobalTask(
+  raw: unknown,
+  seenIds: Set<string> = new Set()
+): GlobalTaskConfig | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const kind = value.kind === 'cron' || value.kind === 'queue' ? value.kind : null
+  const runner: SiteTaskRunner = value.runner === 'node' ? 'node' : 'php'
+  const command = normalizeTaskCommand(value.command)
+  const scriptId = normalizeScriptId(value.scriptId)
+  const id = typeof value.id === 'string' ? value.id.trim() : ''
+  const cwd = typeof value.cwd === 'string' ? value.cwd.trim() : ''
+  if (!kind) return null
+  if (!command && !scriptId) return null
+  if (!cwd || !isAbsoluteTaskDir(cwd)) return null
+  if (!ID_PATTERN.test(id) || seenIds.has(id)) return null
+  seenIds.add(id)
+
+  const now = Date.now()
+  const nameText = typeof value.name === 'string' ? value.name.trim().slice(0, NAME_MAX) : ''
+  const cronText = typeof value.cron === 'string' ? value.cron.trim().slice(0, CRON_MAX) : ''
+  const createdAt = Number(value.createdAt)
+  const updatedAt = Number(value.updatedAt)
+
+  return {
+    id,
+    kind,
+    runner,
+    scriptId,
+    name: nameText || taskDefaultName(kind),
+    command,
+    cwd,
     cron: kind === 'cron' ? cronText : '',
     enabled: kind === 'cron' ? value.enabled !== false : false,
     autoStart: kind === 'queue' ? value.autoStart !== false : false,

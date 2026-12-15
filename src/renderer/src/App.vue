@@ -7,6 +7,7 @@ import MongoPanel from './components/MongoPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import PortConflictDialog from './components/PortConflictDialog.vue'
 import SitePanel from './components/SitePanel.vue'
+import GlobalTasksDialog from './components/GlobalTasksDialog.vue'
 import NodePanel from './components/NodePanel.vue'
 import MailpitPanel from './components/MailpitPanel.vue'
 import PgPanel from './components/PgPanel.vue'
@@ -57,6 +58,7 @@ const pgVersion = ref('')
 const pgConfigOpen = ref(false)
 const mongoOpen = ref(false)
 const siteOpen = ref(false)
+const globalTasksOpen = ref(false)
 const configOpen = ref(false)
 const configKind = ref<ServiceKind>('nginx')
 const configVersion = ref('')
@@ -560,6 +562,7 @@ onBeforeUnmount(() => {
         <button @click="aiOpen = true">AI 接入</button>
         <button @click="apiOpen = true">接口调试</button>
         <button @click="siteOpen = true">站点管理</button>
+        <button @click="globalTasksOpen = true">全局任务</button>
         <button @click="mysqlOpen = true">MySQL 管理</button>
         <button @click="nodeOpen = true">Node 管理</button>
         <button @click="mailpitOpen = true">本地邮件</button>
@@ -685,6 +688,7 @@ onBeforeUnmount(() => {
       @toast="showToast"
     />
     <SitePanel v-if="siteOpen" @close="siteOpen = false" @toast="showToast" />
+    <GlobalTasksDialog v-if="globalTasksOpen" @close="globalTasksOpen = false" @toast="showToast" />
     <AiPanel v-if="aiOpen" @close="aiOpen = false" @toast="showToast" />
     <ApiPanel v-if="apiOpen" @close="apiOpen = false" @toast="showToast" />
     <SettingsPanel

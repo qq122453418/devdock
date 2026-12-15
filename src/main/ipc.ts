@@ -1,5 +1,5 @@
 import { app, ipcMain, dialog, shell, clipboard, BrowserWindow, Notification } from 'electron'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { getSettings, setPreferences, takeNotice } from './store'
 import { dispatch } from './commands'
 import { buildState } from './services/app-state'
@@ -93,6 +93,8 @@ import type {
   ServiceKind,
   SiteInput,
   SiteTaskInput,
+  GlobalTaskInput,
+  GlobalTasksState,
   TaskScriptInput
 } from '../shared/types'
 
@@ -183,6 +185,24 @@ function isSiteTaskInput(value: unknown): value is SiteTaskInput {
     (input.scriptId === undefined || typeof input.scriptId === 'string') &&
     typeof input.name === 'string' &&
     typeof input.command === 'string' &&
+    (input.cron === undefined || typeof input.cron === 'string') &&
+    (input.enabled === undefined || typeof input.enabled === 'boolean') &&
+    (input.autoStart === undefined || typeof input.autoStart === 'boolean') &&
+    (input.autoRestart === undefined || typeof input.autoRestart === 'boolean')
+  )
+}
+
+function isGlobalTaskInput(value: unknown): value is GlobalTaskInput {
+  if (!value || typeof value !== 'object') return false
+  const input = value as Record<string, unknown>
+  return (
+    (input.id === undefined || typeof input.id === 'string') &&
+    (input.kind === 'cron' || input.kind === 'queue') &&
+    (input.runner === undefined || input.runner === 'php' || input.runner === 'node') &&
+    (input.scriptId === undefined || typeof input.scriptId === 'string') &&
+    typeof input.name === 'string' &&
+    typeof input.command === 'string' &&
+    typeof input.cwd === 'string' &&
     (input.cron === undefined || typeof input.cron === 'string') &&
     (input.enabled === undefined || typeof input.enabled === 'boolean') &&
     (input.autoStart === undefined || typeof input.autoStart === 'boolean') &&
@@ -982,6 +1002,49 @@ export function registerIpc(): void {
   ipcMain.handle('scripts:remove', async (_event, id: unknown) => {
     if (typeof id !== 'string') throw new Error('参数错误')
     return invoke('script.remove', { id })
+  })
+
+  ipcMain.handle('global-tasks:list', () => invoke('globalTask.list', {}))
+
+  ipcMain.handle('global-tasks:save', async (_event, input: unknown) => {
+    if (!isGlobalTaskInput(input)) throw new Error('参数错误')
+    return invoke('globalTask.save', { task: input })
+  })
+
+  ipcMain.handle('global-tasks:remove', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('globalTask.remove', { id })
+  })
+
+  ipcMain.handle('global-tasks:run', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('globalTask.run', { id })
+  })
+
+  ipcMain.handle('global-tasks:start', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('globalTask.start', { id })
+  })
+
+  ipcMain.handle('global-tasks:stop', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('globalTask.stop', { id })
+  })
+
+  ipcMain.handle('global-tasks:log', async (_event, id: unknown, lines: unknown) => {
+    if (typeof id !== 'string' || typeof lines !== 'number') throw new Error('参数错误')
+    const result = await invoke<{ text: string }>('globalTask.log', { id, lines })
+    return result.text
+  })
+
+  ipcMain.handle('global-tasks:open-dir', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    const state = await invoke<GlobalTasksState>('globalTask.list', {})
+    const task = state.tasks.find((item) => item.id === id)
+    if (!task) throw new Error('任务不存在')
+    if (!existsSync(task.cwd)) throw new Error(`执行目录不存在：${task.cwd}`)
+    const failure = await shell.openPath(task.cwd)
+    if (failure) throw new Error(failure)
   })
 
   ipcMain.handle('app:preferences', () => preferencesState())

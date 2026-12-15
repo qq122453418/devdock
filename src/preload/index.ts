@@ -23,6 +23,8 @@ import type {
   DevDockApi,
   DownloadProgress,
   GlobalCommandKind,
+  GlobalTaskInput,
+  GlobalTasksState,
   MockHit,
   MockStartInput,
   MockStatus,
@@ -184,6 +186,20 @@ const api: DevDockApi = {
   scriptSave: (input: TaskScriptInput): Promise<SiteTasksState> =>
     ipcRenderer.invoke('scripts:save', input),
   scriptRemove: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('scripts:remove', id),
+  globalTasksList: (): Promise<GlobalTasksState> => ipcRenderer.invoke('global-tasks:list'),
+  globalTaskSave: (input: GlobalTaskInput): Promise<GlobalTasksState> =>
+    ipcRenderer.invoke('global-tasks:save', input),
+  globalTaskRemove: (id: string): Promise<GlobalTasksState> =>
+    ipcRenderer.invoke('global-tasks:remove', id),
+  globalTaskRun: (id: string): Promise<GlobalTasksState> => ipcRenderer.invoke('global-tasks:run', id),
+  globalTaskStart: (id: string): Promise<GlobalTasksState> =>
+    ipcRenderer.invoke('global-tasks:start', id),
+  globalTaskStop: (id: string): Promise<GlobalTasksState> =>
+    ipcRenderer.invoke('global-tasks:stop', id),
+  globalTaskLog: (id: string, lines: number): Promise<string> =>
+    ipcRenderer.invoke('global-tasks:log', id, lines),
+  globalTaskOpenDir: (id: string): Promise<void> =>
+    ipcRenderer.invoke('global-tasks:open-dir', id),
   apiState: (): Promise<ApiState> => ipcRenderer.invoke('api:state'),
   apiSaveCollection: (collection: ApiCollection): Promise<ApiState> =>
     ipcRenderer.invoke('api:save-collection', collection),
