@@ -54,13 +54,16 @@ function lanUrls(port: number): string[] {
 function usedPorts(): Set<number> {
   const { ports, phpPorts, mysqlPorts, redisPorts, sites, config } = getSettings()
   const used = new Set<number>([
-    80,
+    config.service.nginxPort,
     ports.php,
     ports.mysql,
     ports.redis,
     config.service.sslPort
   ])
-  for (const site of sites) used.add(site.port)
+  for (const site of sites) {
+    used.add(site.port)
+    if (site.sslPort) used.add(site.sslPort)
+  }
   for (const port of Object.values(phpPorts)) used.add(port)
   for (const port of Object.values(mysqlPorts)) used.add(port)
   for (const port of Object.values(redisPorts)) used.add(port)
@@ -89,13 +92,16 @@ export function syncPortConflict(siteId: string, port: number): string {
     }
   }
   const reserved = new Set<number>([
-    80,
+    settings.config.service.nginxPort,
     settings.ports.php,
     settings.ports.mysql,
     settings.ports.redis,
     settings.config.service.sslPort
   ])
-  for (const site of settings.sites) reserved.add(site.port)
+  for (const site of settings.sites) {
+    reserved.add(site.port)
+    if (site.sslPort) reserved.add(site.sslPort)
+  }
   for (const value of Object.values(settings.phpPorts)) reserved.add(value)
   for (const value of Object.values(settings.mysqlPorts)) reserved.add(value)
   for (const value of Object.values(settings.redisPorts)) reserved.add(value)

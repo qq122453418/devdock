@@ -304,6 +304,20 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
   if (port === settings.config.service.sslPort) {
     throw new Error(`站点端口不能与 HTTPS 端口（${port}）相同`)
   }
+  // 站点可单独指定 HTTPS 端口；不填就跟随全局 sslPort
+  const sslPort =
+    input.sslPort === undefined || input.sslPort === null ? undefined : Number(input.sslPort)
+  if (sslPort !== undefined) {
+    if (!Number.isInteger(sslPort) || sslPort < 1 || sslPort > 65535) {
+      throw new Error('站点 HTTPS 端口需为 1-65535 之间的整数，留空则跟随全局 HTTPS 端口')
+    }
+    if (sslPort === port) {
+      throw new Error(`站点 HTTPS 端口不能与本站点 HTTP 端口（${port}）相同`)
+    }
+    if (sslPort === settings.config.service.nginxPort) {
+      throw new Error(`站点 HTTPS 端口不能与 Nginx HTTP 端口（${sslPort}）相同`)
+    }
+  }
   if (
     port === settings.ports.php ||
     port === settings.ports.mysql ||
@@ -350,6 +364,7 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
     extraConfig,
     notes,
     ssl: input.ssl,
+    sslPort,
     syncConfig: previous?.syncConfig ?? defaultSyncConfig()
   }
 
@@ -500,7 +515,7 @@ export async function openSite(id: string): Promise<void> {
   if (!site) throw new Error('站点不存在')
   const { config } = getSettings()
   const useSsl = site.ssl && existsSync(sslCertPath(site.id))
-  const sslPort = config.service.sslPort
+  const sslPort = site.sslPort ?? config.service.sslPort
   const httpPort = site.port
   const url = useSsl
     ? `https://${site.domains[0]}${sslPort === 443 ? '' : `:${sslPort}`}/`

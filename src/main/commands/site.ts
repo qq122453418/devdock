@@ -63,6 +63,19 @@ function validateSite(input: SiteInput): void {
   if (port === settings.config.service.sslPort) {
     throw invalidArgument(`站点端口不能与 HTTPS 端口（${port}）相同`)
   }
+  const sslPort =
+    input.sslPort === undefined || input.sslPort === null ? undefined : Number(input.sslPort)
+  if (sslPort !== undefined) {
+    if (!Number.isInteger(sslPort) || sslPort < 1 || sslPort > 65535) {
+      throw invalidArgument('站点 HTTPS 端口需为 1-65535 之间的整数，留空则跟随全局 HTTPS 端口')
+    }
+    if (sslPort === port) {
+      throw invalidArgument(`站点 HTTPS 端口不能与本站点 HTTP 端口（${port}）相同`)
+    }
+    if (sslPort === settings.config.service.nginxPort) {
+      throw invalidArgument(`站点 HTTPS 端口不能与 Nginx HTTP 端口（${sslPort}）相同`)
+    }
+  }
   if (
     port === settings.ports.php ||
     port === settings.ports.mysql ||
@@ -120,7 +133,7 @@ export const siteCommands: CommandDefinition<any, any>[] = [
         site: {
           type: 'object',
           description:
-            'SiteInput：projectDir 项目目录（绝对路径，命令运行基准）、publicDir 网站子目录（相对 projectDir，可空）、domains、port、phpVersion、indexFiles、extraConfig、notes、ssl'
+            'SiteInput：projectDir 项目目录（绝对路径，命令运行基准）、publicDir 网站子目录（相对 projectDir，可空）、domains、port、phpVersion、indexFiles、extraConfig、notes、ssl、sslPort（省略即跟随全局 HTTPS 端口）'
         }
       },
       required: ['site']

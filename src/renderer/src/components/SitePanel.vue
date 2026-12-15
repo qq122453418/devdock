@@ -49,7 +49,8 @@ const form = ref({
   indexFiles: defaultIndexFiles(false),
   extraConfig: presetBlock('none'),
   notes: '',
-  ssl: false
+  ssl: false,
+  sslPortText: ''
 })
 
 /** 项目信息富文本：contenteditable 只在打开表单时写入一次，输入过程不重渲染以免光标跳动 */
@@ -334,7 +335,8 @@ function resetForm(): void {
     indexFiles: defaultIndexFiles(Boolean(firstPhp)),
     extraConfig: presetBlock('none'),
     notes: '',
-    ssl: false
+    ssl: false,
+    sslPortText: ''
   }
   snippet.value = ''
 }
@@ -371,7 +373,8 @@ function startEdit(id: string): void {
     indexFiles: site.indexFiles || defaultIndexFiles(Boolean(site.phpVersion)),
     extraConfig: site.extraConfig ?? '',
     notes: site.notes ?? '',
-    ssl: site.ssl
+    ssl: site.ssl,
+    sslPortText: site.sslPort ? String(site.sslPort) : ''
   }
   snippet.value = ''
   showForm.value = true
@@ -402,6 +405,17 @@ async function submit(): Promise<void> {
     error.value = '端口需为 1-65535 之间的整数（默认跟随 Nginx HTTP 端口）'
     return
   }
+  // HTTPS 端口留空即跟随全局；填了只对该站点生效
+  const sslPortText = String(form.value.sslPortText).trim()
+  const sslPort = sslPortText ? Number(sslPortText) : undefined
+  if (sslPort !== undefined && (!Number.isInteger(sslPort) || sslPort < 1 || sslPort > 65535)) {
+    error.value = 'HTTPS 端口需为 1-65535 之间的整数，留空即跟随全局 HTTPS 端口'
+    return
+  }
+  if (sslPort !== undefined && sslPort === port) {
+    error.value = `HTTPS 端口不能与本站点 HTTP 端口（${port}）相同`
+    return
+  }
   const input: SiteInput = {
     id: editingId.value || undefined,
     name: form.value.name.trim(),
@@ -414,6 +428,7 @@ async function submit(): Promise<void> {
     extraConfig: form.value.extraConfig,
     notes: notesRef.value?.innerHTML ?? form.value.notes,
     ssl: form.value.ssl,
+    sslPort,
     port
   }
   const done = await action(() => window.api.sitesSave(input), editingId.value ? '站点已更新' : '站点已创建')
@@ -691,13 +706,24 @@ onMounted(async () => {
                 @keydown="onNotesKeydown"
               />
             </div>
-            <label class="inline">
-              <input v-model="form.ssl" type="checkbox" />
-              启用 HTTPS（自签证书，端口 {{ state?.sslPort ?? 443 }}）
+            <label>
+              HTTPS
+              <span class="row-inline">
+                <input v-model="form.ssl" type="checkbox" />
+                <input
+                  v-model="form.sslPortText"
+                  type="number"
+                  min="1"
+                  max="65535"
+                  :disabled="!form.ssl"
+                  :placeholder="`留空跟随全局 ${state?.sslPort ?? 443}`"
+                  aria-label="站点 HTTPS 端口"
+                />
+              </span>
             </label>
           </div>
           <p class="tip">
-            端口为必填项，默认跟随 Nginx HTTP 端口；PHP 选择「不使用 PHP」时站点为纯静态，.php 请求直接返回 404。上面的配置会原样写入该站点 server 块内，可用于 location /、伪静态规则、额外 location、header 等；「插入常用片段」只是把模板追加到文本框，不会覆盖已写内容。保存前会跑 nginx -t 校验，写错时保留原配置并提示错误行。
+            端口为必填项，默认跟随 Nginx HTTP 端口；PHP 选择「不使用 PHP」时站点为纯静态，.php 请求直接返回 404。勾选 HTTPS 后自签证书启用，HTTPS 端口留空即跟随「Nginx 参数」里的全局端口（默认 443），填了就只对该站点生效，多个站点可以共用一个 HTTPS 端口。上面的配置会原样写入该站点 server 块内，可用于 location /、伪静态规则、额外 location、header 等；「插入常用片段」只是把模板追加到文本框，不会覆盖已写内容。保存前会跑 nginx -t 校验，写错时保留原配置并提示错误行。
           </p>
           <div class="form-actions">
             <button class="ghost tiny" @click="cancelForm">取消</button>
@@ -822,7 +848,7 @@ onMounted(async () => {
                     </div>
                     <div class="detail-item">
                       <span class="detail-label">HTTPS</span>
-                      <span>{{ site.ssl ? `已启用（端口 ${state?.sslPort ?? 443}）` : '未启用' }}</span>
+                      <span>{{ site.ssl ? `已启用（端口 ${site.sslPort ?? state?.sslPort ?? 443}）` : '未启用' }}</span>
                     </div>
                     <div v-if="site.notes.trim()" class="detail-item wide">
                       <span class="detail-label">项目信息</span>

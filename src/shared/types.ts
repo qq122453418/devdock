@@ -279,6 +279,8 @@ export interface SiteConfig {
   /** 项目信息（富文本 HTML）：生产服务器、线上 / 测试域名等 */
   notes: string
   ssl: boolean
+  /** 站点 HTTPS 端口；未设置时跟随 config.service.sslPort */
+  sslPort?: number
   syncConfig: SiteSyncConfig
 }
 
@@ -296,6 +298,8 @@ export interface SiteInput {
   extraConfig?: string
   notes?: string
   ssl: boolean
+  /** 站点 HTTPS 端口；省略时跟随 config.service.sslPort */
+  sslPort?: number
 }
 
 export type SiteTaskKind = 'cron' | 'queue'

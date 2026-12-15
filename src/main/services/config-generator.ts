@@ -99,7 +99,8 @@ function siteServer(site: SiteConfig, phpPort: number | null, sslPort: number): 
   const hasSsl = site.ssl && existsSync(cert) && existsSync(key)
   const listenLines = [`        listen       ${site.port};`]
   if (hasSsl) {
-    listenLines.push(`        listen       ${sslPort} ssl;`)
+    // 站点没单填 HTTPS 端口时跟随全局
+    listenLines.push(`        listen       ${site.sslPort ?? sslPort} ssl;`)
     listenLines.push(`        ssl_certificate     "${slash(cert)}";`)
     listenLines.push(`        ssl_certificate_key "${slash(key)}";`)
   }

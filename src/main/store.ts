@@ -343,6 +343,12 @@ function normalizeSites(raw: unknown): SiteConfig[] {
       extraConfig: extra || (legacy ? locationBlock(legacy) : ''),
       notes: normalizeNotes(typeof value.notes === 'string' ? value.notes : '').slice(0, 20000),
       ssl: value.ssl === true,
+      sslPort:
+        Number.isInteger(Number(value.sslPort)) &&
+        Number(value.sslPort) >= 1 &&
+        Number(value.sslPort) <= 65535
+          ? Number(value.sslPort)
+          : undefined,
       syncConfig: normalizeSyncConfig(value.syncConfig)
     }
   })
