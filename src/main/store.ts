@@ -5,7 +5,7 @@ import { locationBlock } from '../shared/rewrite'
 import { normalizeNotes } from '../shared/notes'
 import { normalizeSyncConfig } from '../shared/sync'
 import { normalizeIndexFiles, normalizeExtraConfig, normalizeProjectDir, normalizePublicDir } from '../shared/site'
-import { normalizeSiteTask } from '../shared/site-task'
+import { normalizeSiteTask, normalizeTaskScript } from '../shared/site-task'
 import type {
   AppConfig,
   AppPreferences,
@@ -18,7 +18,8 @@ import type {
   RedisConfig,
   ServiceKind,
   SiteConfig,
-  SiteTaskConfig
+  SiteTaskConfig,
+  TaskScriptConfig
 } from '../shared/types'
 
 export interface WindowBounds {
@@ -34,6 +35,8 @@ export interface Settings {
   sites: SiteConfig[]
   /** 站点级定时任务 / 队列进程 */
   siteTasks: SiteTaskConfig[]
+  /** 脚本库：可被站点任务复用的命令 */
+  taskScripts: TaskScriptConfig[]
   /** PHP 版本 → fastcgi 端口；由分配器维护 */
   phpPorts: Record<string, number>
   /** PHP 版本 → 生成参数；未单独配置的版本沿用 config.service.php */
@@ -135,6 +138,7 @@ const DEFAULTS: Settings = {
   active: { nginx: '', php: '', mysql: '', redis: '', mongodb: '', postgresql: '' },
   sites: [],
   siteTasks: [],
+  taskScripts: [],
   phpPorts: {},
   phpConfigs: {},
   mysqlPorts: {},
@@ -181,6 +185,7 @@ function defaults(): Settings {
     active: { ...DEFAULTS.active },
     sites: [],
     siteTasks: [],
+    taskScripts: [],
     phpPorts: {},
     phpConfigs: {},
     mysqlPorts: {},
@@ -348,6 +353,19 @@ function normalizeSiteTasks(raw: unknown, siteIds: Set<string>): SiteTaskConfig[
     if (tasks.length >= 200) break
   }
   return tasks
+}
+
+/** 脚本库归一化：丢弃名称 / 命令缺失与重复 id 的条目 */
+function normalizeTaskScripts(raw: unknown): TaskScriptConfig[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const scripts: TaskScriptConfig[] = []
+  for (const item of raw) {
+    const script = normalizeTaskScript(item, seen)
+    if (script) scripts.push(script)
+    if (scripts.length >= 200) break
+  }
+  return scripts
 }
 
 function pickNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -545,6 +563,7 @@ export function getSettings(): Settings {
         active: { ...DEFAULTS.active, ...raw.active },
         sites,
         siteTasks: normalizeSiteTasks(raw.siteTasks, new Set(sites.map((site) => site.id))),
+        taskScripts: normalizeTaskScripts(raw.taskScripts),
         phpPorts: normalizePhpPorts(raw.phpPorts),
         phpConfigs: normalizePhpConfigs(raw.phpConfigs),
         mysqlPorts: normalizePhpPorts(raw.mysqlPorts),
@@ -658,6 +677,20 @@ export function setSites(sites: SiteConfig[]): void {
 
 export function getSiteTasks(): SiteTaskConfig[] {
   return getSettings().siteTasks
+}
+
+/** 脚本库；界面与命令层只读使用 */
+export function getTaskScripts(): TaskScriptConfig[] {
+  return getSettings().taskScripts
+}
+
+/** 保存脚本库；内容不变时不写盘 */
+export function setTaskScripts(scripts: TaskScriptConfig[]): void {
+  const settings = getSettings()
+  const next = normalizeTaskScripts(scripts)
+  if (JSON.stringify(settings.taskScripts) === JSON.stringify(next)) return
+  settings.taskScripts = next
+  persist()
 }
 
 /** 保存站点任务；内容不变时不写盘 */

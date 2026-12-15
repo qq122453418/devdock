@@ -65,10 +65,14 @@ const TASK_INPUT_PROPERTIES: Record<string, SchemaProperty> = {
       '执行器：php（默认）= 站点 PHP 版本的 php.exe；node = 站点绑定的 Node 版本（未绑定用默认版本）的 node.exe'
   },
   name: { type: 'string', description: '任务名称，同站点唯一，最多 40 个字符' },
+  scriptId: {
+    type: 'string',
+    description: '引用脚本库条目（script.list 的 id）；引用后执行器与命令以脚本为准，command 留空表示跟随脚本，填写则覆盖参数'
+  },
   command: {
     type: 'string',
     description:
-      '传给解释器的参数，不含 php.exe / node.exe 本身。PHP 例如 artisan schedule:run、artisan queue:work --tries=3；Node 例如 scripts/cron.js；不经过 shell，不支持管道'
+      '传给解释器的参数，不含 php.exe / node.exe 本身。PHP 例如 artisan schedule:run、artisan queue:work --tries=3；Node 例如 scripts/cron.js；引用脚本时可省略（跟随脚本命令）；不经过 shell，不支持管道'
   },
   cron: {
     type: 'string',
@@ -101,7 +105,7 @@ function taskWithRuntime(task: SiteTaskConfig): Record<string, unknown> {
 export const taskCommands: CommandDefinition<any, any>[] = [
   {
     name: 'task.list',
-    summary: '列出站点任务与运行状态；返回 tasks 与 runtimes（running / pid / nextRunAt / lastExitCode）',
+    summary: '列出站点任务与运行状态；返回 tasks、runtimes（running / pid / nextRunAt / lastExitCode）与 scripts（脚本库）',
     scopes: ['task:read'],
     risk: 'read',
     inputSchema: {
@@ -146,7 +150,7 @@ export const taskCommands: CommandDefinition<any, any>[] = [
   {
     name: 'task.save',
     summary:
-      '新增或更新站点任务：cron 定时任务或 queue 常驻队列；runner 选 php 或 node，command 只填传给解释器的参数（不带 php.exe / node.exe）',
+      '新增或更新站点任务：cron 定时任务或 queue 常驻队列；runner 选 php 或 node，command 只填传给解释器的参数（不带 php.exe / node.exe）；可用 scriptId 引用脚本库',
     scopes: ['task:write'],
     risk: 'write',
     inputSchema: {
@@ -155,7 +159,7 @@ export const taskCommands: CommandDefinition<any, any>[] = [
         task: {
           type: 'object',
           description:
-            '任务配置。新建 cron 示例：{"site":"blog","kind":"cron","name":"每分钟调度","command":"artisan schedule:run","cron":"* * * * *"}；queue 示例：{"site":"blog","kind":"queue","name":"队列","command":"artisan queue:work --tries=3","autoStart":true}；Node 示例：{"site":"blog","kind":"queue","runner":"node","name":"Node 队列","command":"scripts/worker.js"}。更新时传 id 并可只传要改的字段。',
+            '任务配置。新建 cron 示例：{"site":"blog","kind":"cron","name":"每分钟调度","command":"artisan schedule:run","cron":"* * * * *"}；queue 示例：{"site":"blog","kind":"queue","name":"队列","command":"artisan queue:work --tries=3","autoStart":true}；Node 示例：{"site":"blog","kind":"queue","runner":"node","name":"Node 队列","command":"scripts/worker.js"}；引用脚本示例：{"site":"blog","kind":"queue","name":"队列监听","scriptId":"<script.list 返回的 id>"}。更新时传 id 并可只传要改的字段。',
           properties: TASK_INPUT_PROPERTIES
         }
       },

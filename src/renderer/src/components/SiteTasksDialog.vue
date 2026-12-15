@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { askConfirm } from './confirm'
+import TaskScriptsDialog from './TaskScriptsDialog.vue'
 import { cronError } from '../../../shared/cron'
 import {
   buildCron,
@@ -15,7 +16,8 @@ import type {
   SiteTaskConfig,
   SiteTaskInput,
   SiteTaskRuntime,
-  SiteTasksState
+  SiteTasksState,
+  TaskScriptConfig
 } from '../../../shared/types'
 
 const props = defineProps<{ site: SiteConfig }>()
@@ -34,6 +36,7 @@ const editingId = ref('')
 const form = ref({
   kind: 'cron' as 'cron' | 'queue',
   runner: 'php' as 'php' | 'node',
+  scriptId: '',
   name: '',
   command: '',
   cronMode: 'everyMinute' as CronMode,
@@ -55,9 +58,20 @@ const logText = ref('')
 const logError = ref('')
 const logLoading = ref(false)
 
+const scriptsOpen = ref(false)
+
 let timer: ReturnType<typeof setInterval> | null = null
 
 const tasks = computed(() => state.value?.tasks ?? [])
+const scripts = computed(() => state.value?.scripts ?? [])
+
+const selectedScript = computed<TaskScriptConfig | undefined>(() =>
+  scripts.value.find((script) => script.id === form.value.scriptId)
+)
+
+const formRunner = computed<'php' | 'node'>(() =>
+  selectedScript.value ? selectedScript.value.runner : form.value.runner
+)
 
 const CRON_MODES: Array<{ value: CronMode; label: string }> = [
   { value: 'everyMinute', label: '每分钟' },
@@ -106,6 +120,27 @@ function humanize(err: unknown): string {
 
 function runtimeOf(id: string): SiteTaskRuntime | undefined {
   return state.value?.runtimes.find((item) => item.taskId === id)
+}
+
+function scriptOf(id: string): TaskScriptConfig | undefined {
+  if (!id) return undefined
+  return scripts.value.find((script) => script.id === id)
+}
+
+function runnerOf(task: SiteTaskConfig): 'php' | 'node' {
+  return scriptOf(task.scriptId)?.runner ?? task.runner
+}
+
+function commandText(task: SiteTaskConfig): string {
+  if (!task.scriptId) return task.command
+  const script = scriptOf(task.scriptId)
+  if (!script) return '脚本已删除，请编辑任务重新选择'
+  if (task.command) return `${task.command}（覆盖「${script.name}」）`
+  return `跟随「${script.name}」：${script.command}`
+}
+
+async function onScriptsChanged(): Promise<void> {
+  await load()
 }
 
 function formatTime(ts?: number): string {
@@ -168,6 +203,7 @@ function startNew(): void {
   form.value = {
     kind: 'cron',
     runner: 'php',
+    scriptId: '',
     name: '',
     command: '',
     cronMode: 'everyMinute',
@@ -191,6 +227,7 @@ function startEdit(task: SiteTaskConfig): void {
   form.value = {
     kind: task.kind,
     runner: task.runner,
+    scriptId: task.scriptId,
     name: task.name,
     command: task.command,
     cronMode: schedule.mode,
@@ -221,15 +258,17 @@ async function submit(): Promise<void> {
     formError.value = '请填写任务名称'
     return
   }
-  if (!command) {
-    formError.value = `请填写传给 ${form.value.runner === 'node' ? 'node.exe' : 'php.exe'} 的参数`
+  if (!command && !form.value.scriptId) {
+    formError.value = `请填写传给 ${formRunner.value === 'node' ? 'node.exe' : 'php.exe'} 的参数，或选择一个脚本`
     return
   }
-  try {
-    splitCommandLine(command)
-  } catch (err) {
-    formError.value = humanize(err)
-    return
+  if (command) {
+    try {
+      splitCommandLine(command)
+    } catch (err) {
+      formError.value = humanize(err)
+      return
+    }
   }
   const cron = cronFromForm()
   if (form.value.kind === 'cron') {
@@ -244,7 +283,8 @@ async function submit(): Promise<void> {
     id: editingId.value || undefined,
     siteId: props.site.id,
     kind: form.value.kind,
-    runner: form.value.runner,
+    runner: formRunner.value,
+    scriptId: form.value.scriptId,
     name,
     command,
     cron: form.value.kind === 'cron' ? cron : '',
@@ -331,6 +371,7 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div class="tasks-head-actions">
+          <button class="ghost tiny" @click="scriptsOpen = true">脚本库</button>
           <button class="ghost tiny" @click="startNew">新建任务</button>
           <button class="ghost tiny" @click="emit('close')">关闭</button>
         </div>
@@ -356,8 +397,8 @@ onBeforeUnmount(() => {
                 <strong>{{ task.name }}</strong>
                 <span v-if="task.kind === 'queue' && task.autoStart" class="tasks-tag">自启</span>
               </td>
-              <td>{{ task.kind === 'cron' ? '定时' : '队列' }} · {{ task.runner === 'node' ? 'Node' : 'PHP' }}</td>
-              <td class="tasks-command" :title="task.command">{{ task.command }}</td>
+              <td>{{ task.kind === 'cron' ? '定时' : '队列' }} · {{ runnerOf(task) === 'node' ? 'Node' : 'PHP' }}</td>
+              <td class="tasks-command" :title="commandText(task)">{{ commandText(task) }}</td>
               <td>{{ scheduleText(task) }}</td>
               <td :class="{ 'tasks-running': runtimeOf(task.id)?.running, 'tasks-failed': runtimeOf(task.id)?.lastError }">
                 {{ statusText(task) }}
@@ -410,7 +451,7 @@ onBeforeUnmount(() => {
             </label>
             <label>
               执行器
-              <select v-model="form.runner">
+              <select v-model="form.runner" :disabled="Boolean(form.scriptId)">
                 <option value="php">PHP</option>
                 <option value="node">Node.js</option>
               </select>
@@ -418,17 +459,45 @@ onBeforeUnmount(() => {
           </div>
 
           <label>
-            {{ form.runner === 'node' ? '传给 node.exe 的参数' : '传给 php.exe 的参数' }}
+            引用脚本（可选）
+            <select v-model="form.scriptId">
+              <option value="">不引用，直接用下面的命令</option>
+              <option v-for="script in scripts" :key="script.id" :value="script.id">
+                {{ script.name }}（{{ script.runner === 'node' ? 'Node' : 'PHP' }}）
+              </option>
+            </select>
+            <span class="tasks-field-hint">
+              <template v-if="selectedScript">
+                执行器跟随脚本（{{ selectedScript.runner === 'node' ? 'Node' : 'PHP' }}）；命令留空表示跟随脚本最新命令，填写则只覆盖当前任务，不改脚本本身。
+              </template>
+              <template v-else>
+                把通用命令保存到脚本库后，多个任务可以共用；脚本改命令后引用它的队列会自动重启。
+              </template>
+            </span>
+          </label>
+
+          <label>
+            <template v-if="form.scriptId">覆盖脚本命令（可选）</template>
+            <template v-else>
+              {{ formRunner === 'node' ? '传给 node.exe 的参数' : '传给 php.exe 的参数' }}
+            </template>
             <input
               v-model="form.command"
               :placeholder="
-                form.runner === 'node'
-                  ? 'scripts/cron.js 或 scripts/worker.js'
-                  : 'artisan schedule:run 或 artisan queue:work --tries=3'
+                form.scriptId
+                  ? selectedScript
+                    ? `留空跟随脚本：${selectedScript.command}`
+                    : '留空跟随脚本'
+                  : formRunner === 'node'
+                    ? 'scripts/cron.js 或 scripts/worker.js'
+                    : 'artisan schedule:run 或 artisan queue:work --tries=3'
               "
             />
             <span class="tasks-field-hint">
-              <template v-if="form.runner === 'node'">
+              <template v-if="form.scriptId">
+                留空即跟随脚本最新命令；填写后只对本任务生效，脚本本身不变。
+              </template>
+              <template v-else-if="formRunner === 'node'">
                 前面会自动拼接站点绑定的 Node 版本对应的 node.exe（未绑定用默认版本），工作目录为站点项目目录；不支持 shell 管道。
               </template>
               <template v-else>
@@ -521,6 +590,13 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </section>
+
+    <TaskScriptsDialog
+      v-if="scriptsOpen"
+      @close="scriptsOpen = false"
+      @changed="onScriptsChanged"
+      @toast="(text, type) => emit('toast', text, type)"
+    />
   </div>
 </template>
 

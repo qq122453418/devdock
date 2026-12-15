@@ -38,6 +38,7 @@ import type {
   SiteInput,
   SiteSyncConfig,
   SiteTaskInput,
+  TaskScriptInput,
   SiteTasksState,
   UpdateInfo
 } from '../shared/types'
@@ -180,6 +181,9 @@ const api: DevDockApi = {
   taskStart: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:start', id),
   taskStop: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('tasks:stop', id),
   taskLog: (id: string, lines: number): Promise<string> => ipcRenderer.invoke('tasks:log', id, lines),
+  scriptSave: (input: TaskScriptInput): Promise<SiteTasksState> =>
+    ipcRenderer.invoke('scripts:save', input),
+  scriptRemove: (id: string): Promise<SiteTasksState> => ipcRenderer.invoke('scripts:remove', id),
   apiState: (): Promise<ApiState> => ipcRenderer.invoke('api:state'),
   apiSaveCollection: (collection: ApiCollection): Promise<ApiState> =>
     ipcRenderer.invoke('api:save-collection', collection),

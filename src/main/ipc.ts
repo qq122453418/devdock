@@ -92,7 +92,8 @@ import type {
   NodeDownloadProgress,
   ServiceKind,
   SiteInput,
-  SiteTaskInput
+  SiteTaskInput,
+  TaskScriptInput
 } from '../shared/types'
 
 const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql']
@@ -159,6 +160,18 @@ function isSiteInput(value: unknown): value is SiteInput {
   )
 }
 
+function isTaskScriptInput(value: unknown): value is TaskScriptInput {
+  if (!value || typeof value !== 'object') return false
+  const input = value as Record<string, unknown>
+  return (
+    (input.id === undefined || typeof input.id === 'string') &&
+    typeof input.name === 'string' &&
+    (input.runner === undefined || input.runner === 'php' || input.runner === 'node') &&
+    typeof input.command === 'string' &&
+    (input.note === undefined || typeof input.note === 'string')
+  )
+}
+
 function isSiteTaskInput(value: unknown): value is SiteTaskInput {
   if (!value || typeof value !== 'object') return false
   const input = value as Record<string, unknown>
@@ -166,6 +179,8 @@ function isSiteTaskInput(value: unknown): value is SiteTaskInput {
     (input.id === undefined || typeof input.id === 'string') &&
     typeof input.siteId === 'string' &&
     (input.kind === 'cron' || input.kind === 'queue') &&
+    (input.runner === undefined || input.runner === 'php' || input.runner === 'node') &&
+    (input.scriptId === undefined || typeof input.scriptId === 'string') &&
     typeof input.name === 'string' &&
     typeof input.command === 'string' &&
     (input.cron === undefined || typeof input.cron === 'string') &&
@@ -957,6 +972,16 @@ export function registerIpc(): void {
     if (typeof id !== 'string' || typeof lines !== 'number') throw new Error('参数错误')
     const result = await invoke<{ text: string }>('task.log', { id, lines })
     return result.text
+  })
+
+  ipcMain.handle('scripts:save', async (_event, input: unknown) => {
+    if (!isTaskScriptInput(input)) throw new Error('参数错误')
+    return invoke('script.save', { script: input })
+  })
+
+  ipcMain.handle('scripts:remove', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('参数错误')
+    return invoke('script.remove', { id })
   })
 
   ipcMain.handle('app:preferences', () => preferencesState())

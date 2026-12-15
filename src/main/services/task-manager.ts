@@ -15,20 +15,28 @@ import {
 import type { WriteStream } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { getSettings, getSiteTasks, setSiteTasks } from '../store'
+import { getSettings, getSiteTasks, getTaskScripts, setSiteTasks, setTaskScripts } from '../store'
 import { resolveActive, versionDir } from './runtime-manager'
 import { nodeVersionDir, resolveActiveNode } from './node-runtime'
 import { phpIniPath } from './config-generator'
 import { readTail } from './process-manager'
 import { siteTasksLogDir, tasksDataDir } from '../paths'
 import { cronError, nextCronAt } from '../../shared/cron'
-import { normalizeTaskCommand, splitCommandLine, taskDefaultName } from '../../shared/site-task'
+import {
+  normalizeTaskCommand,
+  normalizeTaskScript,
+  splitCommandLine,
+  taskDefaultName
+} from '../../shared/site-task'
 import type {
   SiteConfig,
   SiteTaskConfig,
   SiteTaskInput,
+  SiteTaskRunner,
   SiteTaskRuntime,
-  SiteTasksState
+  SiteTasksState,
+  TaskScriptConfig,
+  TaskScriptInput
 } from '../../shared/types'
 
 const LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -222,11 +230,36 @@ function findSite(siteId: string): SiteConfig | undefined {
   return getSettings().sites.find((site) => site.id === siteId)
 }
 
+function findScript(id: string): TaskScriptConfig | undefined {
+  return getTaskScripts().find((script) => script.id === id)
+}
+
+/**
+ * 解析任务实际执行内容：
+ * - 未引用脚本：用任务自己的 runner 与 command；
+ * - 引用脚本：执行器取脚本，命令取任务覆盖值（非空）或脚本最新命令（空）。
+ * 脚本已被删除时报错，不静默执行空命令。
+ */
+function resolveTaskUse(task: SiteTaskConfig): { runner: SiteTaskRunner; command: string } {
+  if (!task.scriptId) return { runner: task.runner, command: task.command }
+  const script = findScript(task.scriptId)
+  if (!script) throw new Error('引用的脚本不存在，请编辑任务重新选择脚本')
+  return { runner: script.runner, command: task.command || script.command }
+}
+
+/** 任务实际使用的执行器；脚本缺失时退回任务自身字段，用于停进程等清理路径 */
+function effectiveRunner(task: SiteTaskConfig): SiteTaskRunner {
+  if (!task.scriptId) return task.runner
+  return findScript(task.scriptId)?.runner ?? task.runner
+}
+
 interface RunSpec {
   exe: string
   args: string[]
   cwd: string
   version: string
+  /** 实际执行的命令文本（脚本引用已解析），用于日志 */
+  command: string
 }
 
 /**
@@ -242,15 +275,16 @@ function taskSpec(task: SiteTaskConfig): RunSpec {
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
     throw new Error(`项目目录不存在：${cwd}`)
   }
-  const userArgs = splitCommandLine(task.command)
+  const use = resolveTaskUse(task)
+  const userArgs = splitCommandLine(use.command)
   if (!userArgs.length) throw new Error('任务命令为空')
 
-  if (task.runner === 'node') {
+  if (use.runner === 'node') {
     const version = site.nodeVersion || resolveActiveNode()
     if (!version) throw new Error('没有可用的 Node，请先安装 Node 或在站点里绑定版本')
     const exe = join(nodeVersionDir(version), 'node.exe')
     if (!existsSync(exe)) throw new Error(`Node ${version} 未安装或缺少 node.exe`)
-    return { exe, args: userArgs, cwd, version }
+    return { exe, args: userArgs, cwd, version, command: use.command }
   }
 
   const version = site.phpVersion || resolveActive('php')
@@ -259,7 +293,7 @@ function taskSpec(task: SiteTaskConfig): RunSpec {
   if (!existsSync(exe)) throw new Error(`PHP ${version} 未安装或缺少 php.exe`)
   const ini = phpIniPath(version)
   const args = existsSync(ini) ? ['-c', ini, ...userArgs] : userArgs
-  return { exe, args, cwd, version }
+  return { exe, args, cwd, version, command: use.command }
 }
 
 function safeNextRun(task: SiteTaskConfig, from: number): number | undefined {
@@ -308,24 +342,39 @@ export function taskState(siteId?: string): SiteTasksState {
   const tasks = getSiteTasks()
     .filter((task) => !siteId || task.siteId === siteId)
     .sort((a, b) => a.createdAt - b.createdAt)
-  return { tasks, runtimes: tasks.map(buildRuntime) }
+  const scripts = [...getTaskScripts()].sort((a, b) => a.createdAt - b.createdAt)
+  return { tasks, runtimes: tasks.map(buildRuntime), scripts }
 }
 
 export function validateTaskInput(input: SiteTaskInput): {
   siteId: string
   kind: SiteTaskConfig['kind']
-  runner: SiteTaskConfig['runner']
+  runner: SiteTaskRunner
+  scriptId: string
   name: string
   command: string
   cron: string
 } {
   const kind = input.kind === 'cron' || input.kind === 'queue' ? input.kind : null
   if (!kind) throw new Error('任务类型只能是 cron 或 queue')
-  const runner = input.runner === 'node' ? 'node' : 'php'
+  let runner: SiteTaskRunner = input.runner === 'node' ? 'node' : 'php'
   const siteId = typeof input.siteId === 'string' ? input.siteId.trim() : ''
   if (!siteId || !findSite(siteId)) throw new Error('站点不存在或已被删除')
-  const command = normalizeTaskCommand(input.command)
-  if (!command) throw new Error('任务命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
+  const scriptId = typeof input.scriptId === 'string' ? input.scriptId.trim() : ''
+  let command = ''
+  if (scriptId) {
+    const script = findScript(scriptId)
+    if (!script) throw new Error('引用的脚本不存在，请重新选择脚本')
+    runner = script.runner
+    const override = typeof input.command === 'string' ? input.command.trim() : ''
+    if (override) {
+      command = normalizeTaskCommand(override)
+      if (!command) throw new Error('覆盖命令不能包含换行或空字符（最多 2000 字符）')
+    }
+  } else {
+    command = normalizeTaskCommand(input.command)
+    if (!command) throw new Error('任务命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
+  }
   const rawName = typeof input.name === 'string' ? input.name.trim() : ''
   if (rawName.length > 40) throw new Error('任务名称最多 40 个字符')
   const name = rawName || taskDefaultName(kind)
@@ -339,11 +388,11 @@ export function validateTaskInput(input: SiteTaskInput): {
     (task) => task.siteId === siteId && task.name === name && task.id !== input.id
   )
   if (duplicate) throw new Error(`站点下已有同名任务「${name}」`)
-  return { siteId, kind, runner, name, command, cron }
+  return { siteId, kind, runner, scriptId, name, command, cron }
 }
 
 export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
-  const { siteId, kind, runner, name, command, cron } = validateTaskInput(input)
+  const { siteId, kind, runner, scriptId, name, command, cron } = validateTaskInput(input)
   const tasks = getSiteTasks()
   const existing = input.id ? tasks.find((task) => task.id === input.id) : undefined
   if (input.id && !existing) throw new Error(`任务不存在：${input.id}`)
@@ -354,6 +403,7 @@ export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
     siteId,
     kind,
     runner,
+    scriptId,
     name,
     command,
     cron: kind === 'cron' ? cron : '',
@@ -379,7 +429,12 @@ export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
   }
 
   const wasQueueRunning = Boolean(queues.get(task.id) && !queues.get(task.id)!.stopping)
-  const specChanged = Boolean(existing && (existing.command !== command || existing.runner !== runner))
+  const specChanged = Boolean(
+    existing &&
+      (existing.command !== command ||
+        existing.runner !== runner ||
+        existing.scriptId !== scriptId)
+  )
   if (existing?.kind === 'cron' && kind === 'queue') {
     await stopCronRun(task.id)
   }
@@ -494,7 +549,7 @@ async function startQueueInternal(id: string): Promise<SiteTasksState> {
     throw error
   }
   const stream = openTaskLog(id)
-  stream.write(`[${stamp()}] 启动队列：${spec.exe} ${task.command}\n`)
+  stream.write(`[${stamp()}] 启动队列：${spec.exe} ${spec.command}\n`)
   ensureMeta(id).lastError = ''
 
   let child: ChildProcess
@@ -559,7 +614,7 @@ function runCron(task: SiteTaskConfig): Promise<void> {
       return
     }
     const stream = openTaskLog(task.id)
-    stream.write(`[${stamp()}] 开始执行：${spec.exe} ${task.command}\n`)
+    stream.write(`[${stamp()}] 开始执行：${spec.exe} ${spec.command}\n`)
     let closed = false
     const closeLog = (): void => {
       if (closed) return
@@ -727,6 +782,79 @@ export async function removeTask(id: string): Promise<SiteTasksState> {
   return taskState()
 }
 
+/** 脚本保存后，引用它的运行中队列按新命令 / 执行器重启；定时任务下次执行自动读最新值 */
+async function restartScriptQueues(scriptId: string): Promise<void> {
+  for (const task of getSiteTasks()) {
+    if (task.scriptId !== scriptId || task.kind !== 'queue') continue
+    const entry = queues.get(task.id)
+    if (!entry || entry.stopping) continue
+    await stopQueueInternal(task.id)
+    await startQueueInternal(task.id).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      ensureMeta(task.id).lastError = message
+      appendLog(task.id, `[${stamp()}] 重启失败：${message}`)
+    })
+  }
+}
+
+export function validateScriptInput(input: TaskScriptInput): {
+  id: string
+  name: string
+  runner: SiteTaskRunner
+  command: string
+  note: string
+} {
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  if (!name) throw new Error('脚本名称不能为空')
+  if (name.length > 40) throw new Error('脚本名称最多 40 个字符')
+  const command = normalizeTaskCommand(input.command)
+  if (!command) throw new Error('脚本命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
+  const id = typeof input.id === 'string' ? input.id.trim() : ''
+  if (getTaskScripts().some((script) => script.name === name && script.id !== id)) {
+    throw new Error(`已有同名脚本「${name}」`)
+  }
+  return {
+    id,
+    name,
+    runner: input.runner === 'node' ? 'node' : 'php',
+    command,
+    note: typeof input.note === 'string' ? input.note.trim().slice(0, 200) : ''
+  }
+}
+
+export async function saveScript(input: TaskScriptInput): Promise<SiteTasksState> {
+  const { id, name, runner, command, note } = validateScriptInput(input)
+  const scripts = getTaskScripts()
+  const existing = id ? scripts.find((script) => script.id === id) : undefined
+  if (id && !existing) throw new Error(`脚本不存在：${id}`)
+  const now = Date.now()
+  const script: TaskScriptConfig = {
+    id: existing?.id ?? randomUUID(),
+    name,
+    runner,
+    command,
+    note,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now
+  }
+  setTaskScripts(existing ? scripts.map((item) => (item.id === script.id ? script : item)) : [...scripts, script])
+  await restartScriptQueues(script.id)
+  return taskState()
+}
+
+export async function removeScript(id: string): Promise<SiteTasksState> {
+  const scripts = getTaskScripts()
+  const script = scripts.find((item) => item.id === id)
+  if (!script) throw new Error(`脚本不存在：${id}`)
+  const references = getSiteTasks().filter((task) => task.scriptId === id)
+  if (references.length) {
+    const names = references.map((task) => task.name).join('、')
+    throw new Error(`脚本「${script.name}」正被任务引用（${names}），请先解除引用`)
+  }
+  setTaskScripts(scripts.filter((item) => item.id !== id))
+  return taskState()
+}
+
 export async function stopSiteTasks(siteId: string): Promise<void> {
   const tasks = getSiteTasks().filter((task) => task.siteId === siteId)
   for (const task of tasks) {
@@ -759,7 +887,7 @@ export async function restartSiteQueues(siteId: string): Promise<void> {
 /** 删除某个 PHP 版本前，停止使用该版本（含回落到默认版本）的 PHP 队列与正在执行的定时任务 */
 export async function stopTasksUsingPhp(version: string): Promise<void> {
   for (const task of getSiteTasks()) {
-    if (task.runner !== 'php') continue
+    if (effectiveRunner(task) !== 'php') continue
     const site = findSite(task.siteId)
     if (!site) continue
     const resolved = site.phpVersion || resolveActive('php')
@@ -772,7 +900,7 @@ export async function stopTasksUsingPhp(version: string): Promise<void> {
 /** 删除某个 Node 版本前，停止使用该版本（含回落到默认版本）的 Node 队列与正在执行的定时任务 */
 export async function stopTasksUsingNode(version: string): Promise<void> {
   for (const task of getSiteTasks()) {
-    if (task.runner !== 'node') continue
+    if (effectiveRunner(task) !== 'node') continue
     const site = findSite(task.siteId)
     if (!site) continue
     const resolved = site.nodeVersion || resolveActiveNode()

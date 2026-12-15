@@ -296,15 +296,40 @@ export type SiteTaskKind = 'cron' | 'queue'
 /** 任务执行器：php.exe 或 node.exe，两者都只拼接参数、不经过 shell */
 export type SiteTaskRunner = 'php' | 'node'
 
+/** 脚本库条目：全局保存的可复用命令，由站点任务通过 scriptId 引用 */
+export interface TaskScriptConfig {
+  id: string
+  /** 全局唯一，1-40 字符 */
+  name: string
+  /** 执行器；引用脚本的任务跟着脚本走 */
+  runner: SiteTaskRunner
+  /** 传给 php.exe / node.exe 的参数，不含可执行文件本身 */
+  command: string
+  /** 备注，最多 200 字符 */
+  note: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface TaskScriptInput {
+  id?: string
+  name: string
+  runner?: SiteTaskRunner
+  command: string
+  note?: string
+}
+
 /** 站点级任务：定时任务或队列常驻进程 */
 export interface SiteTaskConfig {
   id: string
   siteId: string
   kind: SiteTaskKind
-  /** 执行器；缺省 php（旧 settings.json 兼容） */
+  /** 执行器；缺省 php（旧 settings.json 兼容）。引用脚本时以脚本为准 */
   runner: SiteTaskRunner
+  /** 引用的脚本库 id；空串表示任务自带命令 */
+  scriptId: string
   name: string
-  /** 传给 php.exe / node.exe 的参数，不含可执行文件本身，如 "artisan schedule:run" */
+  /** 传给 php.exe / node.exe 的参数；引用脚本且为空表示跟随脚本最新命令 */
   command: string
   /** 5 字段 cron；queue 恒为空串 */
   cron: string
@@ -323,6 +348,7 @@ export interface SiteTaskInput {
   siteId: string
   kind: SiteTaskKind
   runner?: SiteTaskRunner
+  scriptId?: string
   name: string
   command: string
   cron?: string
@@ -349,6 +375,8 @@ export interface SiteTaskRuntime {
 export interface SiteTasksState {
   tasks: SiteTaskConfig[]
   runtimes: SiteTaskRuntime[]
+  /** 脚本库，界面一次取全 */
+  scripts: TaskScriptConfig[]
 }
 
 export interface HostsStatus {
@@ -1120,6 +1148,8 @@ export interface DevDockApi {
   taskStart(id: string): Promise<SiteTasksState>
   taskStop(id: string): Promise<SiteTasksState>
   taskLog(id: string, lines: number): Promise<string>
+  scriptSave(input: TaskScriptInput): Promise<SiteTasksState>
+  scriptRemove(id: string): Promise<SiteTasksState>
   apiState(): Promise<ApiState>
   apiSaveCollection(collection: ApiCollection): Promise<ApiState>
   apiReorderCollections(ids: string[]): Promise<ApiState>

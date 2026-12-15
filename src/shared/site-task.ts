@@ -1,8 +1,9 @@
-import type { SiteTaskConfig, SiteTaskKind, SiteTaskRunner } from './types'
+import type { SiteTaskConfig, SiteTaskKind, SiteTaskRunner, TaskScriptConfig } from './types'
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const COMMAND_MAX = 2000
 const NAME_MAX = 40
+const NOTE_MAX = 200
 const CRON_MAX = 100
 
 export function taskDefaultName(kind: SiteTaskKind): string {
@@ -18,9 +19,47 @@ export function normalizeTaskCommand(value: unknown): string {
   return text
 }
 
+function normalizeScriptId(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const text = value.trim()
+  return ID_PATTERN.test(text) ? text : ''
+}
+
+/**
+ * 读取 settings 时的脚本归一化：非法条目返回 null（丢弃）。
+ * 名称与命令缺一不可，`seenIds` 用于同批去重。
+ */
+export function normalizeTaskScript(
+  raw: unknown,
+  seenIds: Set<string> = new Set()
+): TaskScriptConfig | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const id = typeof value.id === 'string' ? value.id.trim() : ''
+  const name = typeof value.name === 'string' ? value.name.trim().slice(0, NAME_MAX) : ''
+  const command = normalizeTaskCommand(value.command)
+  if (!ID_PATTERN.test(id) || seenIds.has(id) || !name || !command) return null
+  seenIds.add(id)
+
+  const now = Date.now()
+  const note = typeof value.note === 'string' ? value.note.trim().slice(0, NOTE_MAX) : ''
+  const createdAt = Number(value.createdAt)
+  const updatedAt = Number(value.updatedAt)
+  return {
+    id,
+    name,
+    runner: value.runner === 'node' ? 'node' : 'php',
+    command,
+    note,
+    createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : now,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : now
+  }
+}
+
 /**
  * 读取 settings 时的任务归一化：非法条目返回 null（丢弃）。
  * `seenIds` 用于同批去重；`siteIds` 用于丢弃站点已不存在的孤儿任务。
+ * 引用脚本（scriptId 非空）时命令可以为空，表示跟随脚本最新命令。
  */
 export function normalizeSiteTask(
   raw: unknown,
@@ -33,8 +72,10 @@ export function normalizeSiteTask(
   const runner: SiteTaskRunner = value.runner === 'node' ? 'node' : 'php'
   const siteId = typeof value.siteId === 'string' ? value.siteId.trim() : ''
   const command = normalizeTaskCommand(value.command)
+  const scriptId = normalizeScriptId(value.scriptId)
   const id = typeof value.id === 'string' ? value.id.trim() : ''
-  if (!kind || !siteId || !siteIds.has(siteId) || !command) return null
+  if (!kind || !siteId || !siteIds.has(siteId)) return null
+  if (!command && !scriptId) return null
   if (!ID_PATTERN.test(id) || seenIds.has(id)) return null
   seenIds.add(id)
 
@@ -49,6 +90,7 @@ export function normalizeSiteTask(
     siteId,
     kind,
     runner,
+    scriptId,
     name: nameText || taskDefaultName(kind),
     command,
     cron: kind === 'cron' ? cronText : '',

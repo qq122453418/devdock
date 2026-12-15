@@ -462,6 +462,10 @@ async function taskInput(args: ParsedArgs, info: ControlFile, base?: Record<stri
   if (flag(args, 'site')) next.siteId = await resolveSiteId(info, required(flag(args, 'site'), '缺少 --site'))
   if (flag(args, 'kind')) next.kind = flag(args, 'kind')
   if (flag(args, 'runner')) next.runner = flag(args, 'runner')
+  if (flag(args, 'script') !== undefined) {
+    const value = flag(args, 'script') ?? ''
+    next.scriptId = value ? await resolveScriptId(info, value) : ''
+  }
   if (flag(args, 'name')) next.name = flag(args, 'name')
   if (flag(args, 'command') !== undefined) next.command = flag(args, 'command')
   if (flag(args, 'cron') !== undefined) next.cron = flag(args, 'cron')
@@ -472,6 +476,41 @@ async function taskInput(args: ParsedArgs, info: ControlFile, base?: Record<stri
   if (args.boolean.has('auto-restart')) next.autoRestart = true
   if (args.boolean.has('no-auto-restart')) next.autoRestart = false
   return next
+}
+
+async function resolveScriptId(info: ControlFile, ref: string): Promise<string> {
+  const result = await rpc(info, 'script.list', {}, {})
+  if (!result.ok) throw new CliError(result.error.code, result.error.message)
+  const scripts = (result.data as { scripts?: Array<{ id: string; name: string }> }).scripts ?? []
+  const match = scripts.find((script) => script.id === ref) ?? scripts.find((script) => script.name === ref)
+  if (!match) throw new Error(`脚本不存在：${ref}`)
+  return match.id
+}
+
+function scriptInput(args: ParsedArgs, base?: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = base ? { ...base } : {}
+  if (flag(args, 'id')) next.id = flag(args, 'id')
+  if (flag(args, 'name')) next.name = flag(args, 'name')
+  if (flag(args, 'runner')) next.runner = flag(args, 'runner')
+  if (flag(args, 'command') !== undefined) next.command = flag(args, 'command')
+  if (flag(args, 'note') !== undefined) next.note = flag(args, 'note')
+  return next
+}
+
+async function loadScript(args: ParsedArgs, info: ControlFile): Promise<Record<string, unknown>> {
+  const result = await rpc(info, 'script.list', {}, {})
+  if (!result.ok) throw new CliError(result.error.code, result.error.message)
+  const scripts = (result.data as { scripts?: Array<Record<string, unknown>> }).scripts ?? []
+  const value = required(args.words[2] ?? flag(args, 'id') ?? flag(args, 'name'), '缺少脚本 id 或名称')
+  const matches = scripts.filter((script) => script.id === value || script.name === value)
+  if (!matches.length) throw new Error(`脚本不存在：${value}`)
+  if (matches.length > 1) throw new Error('存在多个同名脚本，请提供 id')
+  return matches[0]
+}
+
+function scriptRefParams(args: ParsedArgs): Record<string, unknown> {
+  const value = args.words[2] ?? flag(args, 'id') ?? flag(args, 'name')
+  return { ref: required(value, '缺少脚本 id 或名称') }
 }
 
 async function loadTask(args: ParsedArgs, info: ControlFile): Promise<Record<string, unknown>> {
@@ -702,7 +741,9 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           if (!task.siteId) throw new Error('缺少 --site（站点 id / 名称 / 域名）')
           if (!task.kind) throw new Error('缺少 --kind（cron / queue）')
           if (!task.name) throw new Error('缺少 --name')
-          if (!task.command) throw new Error('缺少 --command（传给 php.exe / node.exe 的参数）')
+          if (!task.scriptId && !task.command) {
+            throw new Error('缺少 --command（传给 php.exe / node.exe 的参数），或用 --script 引用脚本库')
+          }
           return { command: 'task.save', params: { task } }
         }
         case 'update': {
@@ -724,6 +765,25 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           }
         default:
           throw new Error('用法：devdock task <list|get|add|update|remove|run|start|stop|log>')
+      }
+    case 'script':
+      switch (sub) {
+        case 'list':
+          return { command: 'script.list', params: {} }
+        case 'add': {
+          const script = scriptInput(args)
+          if (!script.name) throw new Error('缺少 --name')
+          if (!script.command) throw new Error('缺少 --command（传给 php.exe / node.exe 的参数）')
+          return { command: 'script.save', params: { script } }
+        }
+        case 'update': {
+          const current = await loadScript(args, info)
+          return { command: 'script.save', params: { script: scriptInput(args, current) } }
+        }
+        case 'remove':
+          return { command: 'script.remove', params: scriptRefParams(args) }
+        default:
+          throw new Error('用法：devdock script <list|add|update|remove>')
       }
     case 'db':
       switch (sub) {
@@ -1094,6 +1154,7 @@ function formatResult(request: Request, data: unknown): string {
         siteId: string
         kind: string
         runner: string
+        scriptId: string
         name: string
         command: string
         cron: string
@@ -1108,13 +1169,23 @@ function formatResult(request: Request, data: unknown): string {
         lastError?: string
         restarts: number
       }>
+      scripts: Array<{ id: string; name: string; runner: string; command: string }>
     }
     if (!result.tasks.length) return '还没有站点任务'
     const runtimeOf = (id: string): (typeof result.runtimes)[number] | undefined =>
       result.runtimes.find((item) => item.taskId === id)
+    const scriptOf = (id: string): (typeof result.scripts)[number] | undefined =>
+      id ? result.scripts.find((item) => item.id === id) : undefined
     return result.tasks
       .map((task) => {
         const runtime = runtimeOf(task.id)
+        const script = scriptOf(task.scriptId)
+        const runner = script?.runner ?? task.runner
+        const command = !task.scriptId
+          ? task.command
+          : task.command
+            ? `${task.command}（覆盖脚本「${script?.name ?? '已删除'}」）`
+            : `脚本「${script?.name ?? '已删除'}」：${script?.command ?? ''}`
         const schedule =
           task.kind === 'cron'
             ? describeCron(task.cron)
@@ -1126,8 +1197,26 @@ function formatResult(request: Request, data: unknown): string {
           : runtime?.lastError
             ? `失败：${runtime.lastError}`
             : '已停止'
-        return `${task.name}  [${task.kind}/${task.runner}]  ${schedule}  ${status}  ${task.command}`
+        return `${task.name}  [${task.kind}/${runner}]  ${schedule}  ${status}  ${command}`
       })
+      .join('\n')
+  }
+  if (request.command === 'script.list') {
+    const result = data as {
+      scripts: Array<{
+        id: string
+        name: string
+        runner: string
+        command: string
+        note: string
+      }>
+    }
+    if (!result.scripts.length) return '脚本库还是空的'
+    return result.scripts
+      .map(
+        (script) =>
+          `${script.name}  [${script.runner}]  ${script.command}${script.note ? `  （${script.note}）` : ''}  id=${script.id}`
+      )
       .join('\n')
   }
   if (request.command === 'api.list') {
@@ -1314,6 +1403,10 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   site hosts apply|restore|preview
   site sync <站点> on|off
   task list [站点] | task add --site <站点> --kind cron|queue [--runner php|node] --name <名称> --command <参数>
+  task add ... --script <脚本 id|名称> [--command <覆盖参数>]   引用脚本库，省略 --command 即跟随脚本
+  script list | script add --name <名称> [--runner php|node] --command <参数> [--note 备注]
+  script update <脚本> [--command ...] [--runner ...] [--note ...]
+  script remove <脚本> --confirm <脚本名>                       被任务引用时拒绝删除
   task get <任务>
   task update <任务> [--command ...] [--cron ...] [--enable|--disable]
   task remove <任务> --confirm <任务名>
