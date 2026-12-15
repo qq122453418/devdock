@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type {
   AppConfig,
+  AppState,
   MysqlConfig,
   MysqlConfigState,
   NginxModulesState,
@@ -17,12 +18,15 @@ const props = defineProps<{
   kind: ServiceKind
   /** PHP 按版本进入时带上版本号；其他服务忽略 */
   version?: string
+  /** 各服务的基端口（settings.ports），用于参数面板里修改 */
+  ports: Record<ServiceKind, number>
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'toast', text: string, type: 'ok' | 'err'): void
   (e: 'config', config: AppConfig): void
+  (e: 'state', state: AppState): void
 }>()
 
 const error = ref('')
@@ -53,6 +57,39 @@ const redisForm = ref<RedisConfig | null>(null)
 const redisBusy = ref(false)
 
 const nginxInfo = ref<NginxModulesState | null>(null)
+
+const basePort = ref(props.ports[props.kind] ?? 0)
+const basePortBusy = ref(false)
+
+watch(
+  () => props.ports[props.kind],
+  (next) => {
+    if (!basePortBusy.value) basePort.value = next
+  }
+)
+
+/** 基端口只决定自动分配的起点；改完由主进程重排映射并按需重启 */
+async function applyBasePort(): Promise<void> {
+  const port = Number(basePort.value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    basePort.value = props.ports[props.kind]
+    emit('toast', '端口需为 1-65535 之间的整数', 'err')
+    return
+  }
+  if (port === props.ports[props.kind]) return
+  error.value = ''
+  basePortBusy.value = true
+  try {
+    const next = await window.api.setPort(props.kind, port)
+    emit('state', next)
+    emit('toast', `基端口已改为 ${port}，版本端口已从新起点重新分配`, 'ok')
+  } catch (err) {
+    basePort.value = props.ports[props.kind]
+    error.value = humanize(err)
+  } finally {
+    basePortBusy.value = false
+  }
+}
 
 const title = computed(() =>
   props.kind === 'php'
@@ -435,6 +472,29 @@ onMounted(() => void load())
       <div v-if="error" class="error">{{ error }}</div>
 
       <div class="body">
+        <section v-if="kind !== 'nginx'" class="group">
+          <h3>服务端口</h3>
+          <div class="grid">
+            <label class="field">
+              <span>基端口（自动分配起点）</span>
+              <input v-model.number="basePort" type="number" min="1" max="65535" />
+            </label>
+            <div class="field">
+              <button
+                class="ghost"
+                :disabled="basePortBusy || basePort === ports[kind]"
+                @click="applyBasePort"
+              >
+                {{ basePortBusy ? '应用中…' : '应用基端口' }}
+              </button>
+            </div>
+          </div>
+          <p class="hint">
+            基端口只决定自动分配的起点：新装版本从它往上找空闲端口，已有版本尽量保留。点「应用基端口」会清空该服务的端口映射并按新起点重排，
+            运行中的实例按需重启（PHP 还会重建 nginx.conf 并重启 Nginx）。只想调某个版本时，直接在版本列表里改那一行的端口。
+          </p>
+        </section>
+
         <template v-if="kind === 'php'">
           <p v-if="!versions.length" class="hint">还没有安装 PHP 版本，安装后即可逐版本配置。</p>
           <template v-else>

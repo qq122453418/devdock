@@ -1,18 +1,56 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import type { PgConfig, PgConfigState } from '../../../shared/types'
+import { onMounted, ref, watch } from 'vue'
+import type { AppState, PgConfig, PgConfigState, ServiceKind } from '../../../shared/types'
 
-const props = defineProps<{ version: string }>()
+const props = defineProps<{
+  version: string
+  /** 各服务的基端口（settings.ports），用于在参数面板里修改 */
+  ports: Record<ServiceKind, number>
+}>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'toast', text: string, type: 'ok' | 'err'): void
+  (e: 'state', state: AppState): void
 }>()
 
 const state = ref<PgConfigState | null>(null)
 const form = ref<PgConfig | null>(null)
 const error = ref('')
 const busy = ref(false)
+
+const basePort = ref(props.ports.postgresql ?? 0)
+const basePortBusy = ref(false)
+
+watch(
+  () => props.ports.postgresql,
+  (next) => {
+    if (!basePortBusy.value) basePort.value = next
+  }
+)
+
+/** 基端口是自动分配的起点；改完由主进程重排 PostgreSQL 端口并按需重启 */
+async function applyBasePort(): Promise<void> {
+  const port = Number(basePort.value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    basePort.value = props.ports.postgresql
+    emit('toast', '端口需为 1-65535 之间的整数', 'err')
+    return
+  }
+  if (port === props.ports.postgresql) return
+  error.value = ''
+  basePortBusy.value = true
+  try {
+    const next = await window.api.setPort('postgresql', port)
+    emit('state', next)
+    emit('toast', `PostgreSQL 基端口已改为 ${port}，版本端口已从新起点重新分配`, 'ok')
+  } catch (err) {
+    basePort.value = props.ports.postgresql
+    error.value = humanize(err)
+  } finally {
+    basePortBusy.value = false
+  }
+}
 
 function humanize(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -98,6 +136,26 @@ onMounted(() => void load())
             <input v-model="form.effectiveCacheSize" placeholder="4GB" />
           </label>
         </div>
+
+        <div class="grid">
+          <label class="field">
+            <span>基端口（自动分配起点）</span>
+            <input v-model.number="basePort" type="number" min="1" max="65535" />
+          </label>
+          <div class="field">
+            <button
+              class="ghost"
+              :disabled="basePortBusy || basePort === ports.postgresql"
+              @click="applyBasePort"
+            >
+              {{ basePortBusy ? '应用中…' : '应用基端口' }}
+            </button>
+          </div>
+        </div>
+        <p class="hint">
+          基端口只决定自动分配的起点：新装版本从它往上找空闲端口，已有版本尽量保留。点「应用基端口」会清空 PostgreSQL 的端口映射并按新起点重排，
+          运行中的实例按需重启。只想调某个版本时，直接在版本列表里改那一行的端口。
+        </p>
 
         <p v-if="!state?.fromFile" class="hint warn">
           数据目录还没初始化：先启动一次 PostgreSQL，保存的参数会在首次启动时写入 postgresql.conf。

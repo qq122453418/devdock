@@ -31,6 +31,17 @@ import type {
 const KINDS: ServiceKind[] = ['nginx', 'php', 'mysql', 'redis', 'mongodb', 'postgresql']
 
 const state = ref<AppState | null>(null)
+const basePorts = computed<Record<ServiceKind, number>>(
+  () =>
+    state.value?.ports ?? {
+      nginx: 80,
+      php: 9000,
+      mysql: 3306,
+      redis: 6379,
+      mongodb: 27017,
+      postgresql: 5432
+    }
+)
 const info = ref<AppInfo | null>(null)
 const update = ref<UpdateInfo | null>(null)
 const aboutOpen = ref(false)
@@ -417,6 +428,11 @@ function applyConfig(next: AppConfig): void {
   startTimers()
 }
 
+/** 参数面板里改基端口后，用返回的完整状态刷新界面 */
+function applyState(next: AppState): void {
+  state.value = next
+}
+
 function openPath(target: OpenTarget): void {
   void window.api.openPath(target)
 }
@@ -639,9 +655,11 @@ onBeforeUnmount(() => {
       v-if="configOpen"
       :kind="configKind"
       :version="configVersion"
+      :ports="basePorts"
       @close="configOpen = false"
       @toast="showToast"
       @config="applyConfig"
+      @state="applyState"
     />
     <MySqlPanel v-if="mysqlOpen" @close="mysqlOpen = false" @toast="showToast" />
     <NodePanel v-if="nodeOpen" @close="nodeOpen = false" @toast="showToast" />
@@ -650,8 +668,10 @@ onBeforeUnmount(() => {
     <PgConfigPanel
       v-if="pgConfigOpen"
       :version="pgVersion"
+      :ports="basePorts"
       @close="pgConfigOpen = false"
       @toast="showToast"
+      @state="applyState"
     />
     <MongoPanel v-if="mongoOpen" @close="mongoOpen = false" @toast="showToast" />
     <ConfirmDialog />
