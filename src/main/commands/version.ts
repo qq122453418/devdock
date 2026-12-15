@@ -29,7 +29,7 @@ import { ensureMysqlPorts } from '../services/mysql-ports'
 import { ensureRedisPorts } from '../services/redis-ports'
 import { ensureMongoPorts } from '../services/mongo-ports'
 import { ensurePostgresPorts } from '../services/postgres-ports'
-import { writeNginxConf, NGINX_PORT } from '../services/config-generator'
+import { writeNginxConf, nginxPort } from '../services/config-generator'
 import { syncGlobalCommands } from '../services/env-path'
 import type { ServiceKind } from '../../shared/types'
 import { auditJobEvent } from './registry'
@@ -70,7 +70,7 @@ function validVersion(kind: ServiceKind, version: string): void {
 
 /** 手动改端口前只校验配置层冲突；端口被外部程序占用由启动预检兜底 */
 function assertPortAvailable(kind: ServiceKind, version: string, port: number): void {
-  if (port === NGINX_PORT) throw invalidArgument(`端口 ${port} 固定给 Nginx 使用，请换一个`)
+  if (port === nginxPort()) throw invalidArgument(`端口 ${port} 已被 Nginx 使用，请换一个`)
   const settings = getSettings()
   if (port === settings.config.service.sslPort) {
     throw invalidArgument(`端口 ${port} 已被 HTTPS 占用，请换一个`)
@@ -131,7 +131,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
         active: Object.fromEntries(kinds.map((kind) => [kind, resolveActive(kind)])),
         installed: Object.fromEntries(kinds.map((kind) => [kind, listInstalled(kind)])),
         ports: {
-          nginx: NGINX_PORT,
+          nginx: nginxPort(),
           php: settings.ports.php,
           mysql: settings.ports.mysql,
           redis: settings.ports.redis,
@@ -355,7 +355,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
   },
   {
     name: 'version.setPort',
-    summary: '修改服务基端口（Nginx 固定 80，不可改）',
+    summary: '修改服务基端口（Nginx 端口改 config.service.nginxPort）',
     scopes: ['version:write'],
     risk: 'write',
     inputSchema: {
@@ -368,7 +368,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
     },
     handler: async (input: { kind: ServiceKind; port: number }, ctx) => {
       if (input.kind === 'nginx') {
-        throw invalidArgument(`Nginx 固定监听 ${NGINX_PORT} 端口，不能单独修改`)
+        throw invalidArgument('Nginx 的 HTTP 端口请到「Nginx 参数」面板修改（config.set 的 service.nginxPort）')
       }
       if (ctx.dryRun) {
         return { dryRun: true, action: 'version.setPort', kind: input.kind, port: input.port }
@@ -418,7 +418,7 @@ export const versionCommands: CommandDefinition<any, any>[] = [
     },
     handler: async (input: VersionPortInput, ctx) => {
       if (input.kind === 'nginx') {
-        throw invalidArgument(`Nginx 固定监听 ${NGINX_PORT} 端口，不能单独修改`)
+        throw invalidArgument('Nginx 的 HTTP 端口请到「Nginx 参数」面板修改（config.set 的 service.nginxPort）')
       }
       requireInstalled(input.kind, input.version)
       assertPortAvailable(input.kind, input.version, input.port)

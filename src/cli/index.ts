@@ -427,7 +427,6 @@ function siteInput(args: ParsedArgs, base?: Record<string, unknown>): Record<str
   next.domains = next.domains ?? []
   next.projectDir = next.projectDir ?? ''
   next.publicDir = next.publicDir ?? ''
-  next.port = next.port ?? 80
   next.phpVersion = next.phpVersion ?? ''
   next.nodeVersion = next.nodeVersion ?? ''
   next.ssl = next.ssl === true

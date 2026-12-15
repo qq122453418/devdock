@@ -23,8 +23,10 @@ import type {
   SiteConfig
 } from '../../shared/types'
 
-/** Nginx 固定监听 80；站点各自端口必填 */
-export const NGINX_PORT = 80
+/** Nginx 对外 HTTP 端口：唯一真源是 config.service.nginxPort（默认 80） */
+export function nginxPort(): number {
+  return getSettings().config.service.nginxPort
+}
 
 export function sslCertPath(siteId: string): string {
   return join(configDir, 'ssl', `${siteId}.crt`)
@@ -74,9 +76,9 @@ function indentBlock(text: string, spaces: number): string {
     .join('\n')
 }
 
-function defaultServer(phpPort: number): string {
+function defaultServer(phpPort: number, httpPort: number): string {
   return `    server {
-        listen       ${NGINX_PORT} default_server;
+        listen       ${httpPort} default_server;
         server_name  _;
         root         "${slash(wwwDir)}";
         index        index.php index.html index.htm;
@@ -187,7 +189,7 @@ http {
 ${globalExtra}    include "${slash(join(nginxSitesDir(), '*.conf'))}";
     include "${slash(join(nginxCustomDir(), '*.conf'))}";
 
-${defaultServer(defaultPhpPort)}
+${defaultServer(defaultPhpPort, config.service.nginxPort)}
 }
 `
     writeFileSync(nginxConfPath(), content, 'utf8')

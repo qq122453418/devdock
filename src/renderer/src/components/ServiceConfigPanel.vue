@@ -166,6 +166,7 @@ function restoreNginxDefaults(): void {
     ...config.value,
     service: {
       ...config.value.service,
+      nginxPort: defaults.value.service.nginxPort,
       sslPort: defaults.value.service.sslPort,
       nginx: { ...defaults.value.service.nginx }
     }
@@ -664,6 +665,18 @@ onMounted(() => void load())
         </template>
 
         <template v-else-if="kind === 'nginx' && config">
+          <section class="group">
+            <h3>HTTP 访问</h3>
+            <label class="row">
+              <span>HTTP 监听端口</span>
+              <input v-model.number="config.service.nginxPort" type="number" min="1" max="65535" />
+            </label>
+            <RangeHint :value="config.service.nginxPort" :min="1" :max="65535" />
+            <p class="hint">
+              默认 80。改成其他端口后，站点要用「域名:端口」访问，新建站点的默认端口也会跟随；不能与下面的 HTTPS 端口相同。
+            </p>
+          </section>
+
           <section class="group">
             <h3>站点 HTTPS</h3>
             <label class="row">

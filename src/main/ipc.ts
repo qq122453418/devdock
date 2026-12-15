@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { getSettings, setPreferences, takeNotice } from './store'
 import { dispatch } from './commands'
 import { buildState } from './services/app-state'
-import { nginxCustomDir, NGINX_PORT, nginxModules } from './services/config-generator'
+import { nginxCustomDir, nginxModules } from './services/config-generator'
 import { phpConfigState, savePhpConfig, openPhpIni, completePhpIni } from './services/php-config'
 import {
   installPhpExtension,
@@ -473,7 +473,7 @@ export function registerIpc(): void {
   ipcMain.handle('config:set-port', async (_event, kind: unknown, rawPort: unknown) => {
     if (!isKind(kind)) throw new Error('未知服务类型')
     if (kind === 'nginx') {
-      throw new Error(`Nginx 固定监听 ${NGINX_PORT} 端口，不能单独修改`)
+      throw new Error('Nginx 的 HTTP 端口请到「Nginx 参数」面板修改')
     }
     const port = Number(rawPort)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {

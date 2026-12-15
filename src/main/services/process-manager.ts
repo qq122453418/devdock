@@ -16,7 +16,7 @@ import {
   setPostgresPorts
 } from '../store'
 import { compareVersions, getBinary, isInstalled, resolveActive, versionDir } from './runtime-manager'
-import { phpIniPath, writeConfig, myIniPath, nginxConfPath, mongoConfPath, NGINX_PORT } from './config-generator'
+import { phpIniPath, writeConfig, myIniPath, nginxConfPath, mongoConfPath, nginxPort } from './config-generator'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
 import { assertMysqlRuntime } from './mysql-runtime'
@@ -97,24 +97,16 @@ const SERVICE_PROCESS: Record<ServiceKind, string> = {
 }
 
 function portConflictMessage(kind: ServiceKind, port: number, owner: PortOwner | null): string {
-  // Nginx 固定监听 80（D13），冲突时只能释放占用，不能建议改端口
-  const canChangePort = kind !== 'nginx'
+  // Nginx 的 HTTP 端口在「Nginx 参数」面板里改，其他服务走 version.setPort
+  const changeHint = kind === 'nginx' ? '在「Nginx 参数」里换 HTTP 端口' : `修改 ${label(kind)} 的端口`
   if (!owner) {
-    return canChangePort
-      ? `端口 ${port} 已被其他程序占用，请修改 ${label(kind)} 的端口或先停止占用程序`
-      : `端口 ${port} 已被其他程序占用；Nginx 固定监听 ${port}，请先停止占用程序后重试`
+    return `端口 ${port} 已被其他程序占用，请${changeHint}或先停止占用程序`
   }
   const who = `${owner.name || '未知进程'}，PID ${owner.pid}`
   const isSameService = owner.name.toLowerCase() === SERVICE_PROCESS[kind]
-  if (!canChangePort) {
-    const tail = isSameService
-      ? '。该进程是 nginx.exe，可能是上次退出残留或其他实例，请先结束它后重试'
-      : `；Nginx 固定监听 ${port}，请先停止该程序后重试`
-    return `端口 ${port} 被 ${who} 占用${tail}`
-  }
   const tail = isSameService
-    ? `。该进程是 ${SERVICE_PROCESS[kind]}，可能是上次退出残留或其他实例，请先结束它或修改端口`
-    : '，请先停止该程序或修改端口'
+    ? `。该进程是 ${SERVICE_PROCESS[kind]}，可能是上次退出残留或其他实例，请先结束它或${changeHint}`
+    : `，请先停止该程序或${changeHint}`
   return `端口 ${port} 被 ${who} 占用${tail}`
 }
 
@@ -305,7 +297,7 @@ class ProcessManager {
         kind,
         running: Boolean(entry),
         pid: entry?.pid,
-        port: kind === 'nginx' ? NGINX_PORT : ports[kind],
+        port: kind === 'nginx' ? nginxPort() : ports[kind],
         version: entry?.version || resolveActive(kind),
         startedAt: entry?.startedAt
       }
@@ -316,19 +308,20 @@ class ProcessManager {
   async adoptExisting(): Promise<void> {
     const adopted: string[] = []
 
-    if (!this.running.has('nginx') && (await probe(NGINX_PORT))) {
-      const owner = await findPortOwner(NGINX_PORT)
+    const httpPort = nginxPort()
+    if (!this.running.has('nginx') && (await probe(httpPort))) {
+      const owner = await findPortOwner(httpPort)
       if (owner && owner.name.toLowerCase() === SERVICE_PROCESS.nginx) {
         const version = versionFromExe('nginx', await processPath(owner.pid))
         if (version) {
           this.running.set('nginx', {
             pid: owner.pid,
             version,
-            port: NGINX_PORT,
+            port: httpPort,
             startedAt: Date.now(),
             adopted: true
           })
-          this.log('nginx', `==== 接管已在运行的 Nginx ${version}（PID ${owner.pid}，端口 ${NGINX_PORT}）====`)
+          this.log('nginx', `==== 接管已在运行的 Nginx ${version}（PID ${owner.pid}，端口 ${httpPort}）====`)
           adopted.push(`Nginx（PID ${owner.pid}）`)
         }
       }
@@ -418,8 +411,9 @@ class ProcessManager {
     const version = resolveActive('nginx')
     if (!version) throw new Error('Nginx 还没有安装任何版本，请先下载或导入')
 
-    if (await probe(NGINX_PORT)) {
-      throw new Error(portConflictMessage('nginx', NGINX_PORT, await findPortOwner(NGINX_PORT)))
+    const httpPort = nginxPort()
+    if (await probe(httpPort)) {
+      throw new Error(portConflictMessage('nginx', httpPort, await findPortOwner(httpPort)))
     }
 
     // Nginx 的 fastcgi_pass 依赖 PHP / MySQL 端口映射，生成前先补齐
@@ -427,8 +421,8 @@ class ProcessManager {
     await ensureMysqlPorts()
 
     writeConfig('nginx', version)
-    this.log('nginx', `==== 启动 Nginx ${version}，端口 ${NGINX_PORT} ====`)
-    await this.launch('nginx', 'nginx', version, NGINX_PORT, this.buildSpec('nginx', version, NGINX_PORT))
+    this.log('nginx', `==== 启动 Nginx ${version}，端口 ${httpPort} ====`)
+    await this.launch('nginx', 'nginx', version, httpPort, this.buildSpec('nginx', version, httpPort))
   }
 
   /** 单独启动某个版本；Nginx 只有一个实例，直接 start 即可 */

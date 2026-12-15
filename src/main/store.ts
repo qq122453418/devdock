@@ -90,6 +90,7 @@ export interface NodeCatalogCache {
 
 const DEFAULT_CONFIG: AppConfig = {
   service: {
+    nginxPort: 80,
     sslPort: 443,
     php: {
       extensions: ['curl', 'fileinfo', 'gd', 'mbstring', 'mysqli', 'openssl', 'pdo_mysql', 'zip', 'intl', 'exif'],
@@ -511,6 +512,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
 
   return {
     service: {
+      nginxPort: pickNumber(service.nginxPort, def.service.nginxPort, 1, 65535),
       sslPort: pickNumber(service.sslPort, def.service.sslPort, 1, 65535),
       php: normalizePhpConfig(php),
       nginx: {

@@ -30,7 +30,11 @@ export async function ensurePostgresPorts(): Promise<Record<string, number>> {
     return {}
   }
 
-  const used = new Set<number>([80, settings.ports.php, settings.config.service.sslPort])
+  const used = new Set<number>([
+    settings.config.service.nginxPort,
+    settings.ports.php,
+    settings.config.service.sslPort
+  ])
   for (const site of settings.sites) used.add(site.port)
   for (const port of Object.values(settings.phpPorts)) used.add(port)
   for (const port of Object.values(settings.mysqlPorts)) used.add(port)

@@ -31,7 +31,7 @@ export async function ensureRedisPorts(): Promise<Record<string, number>> {
   }
 
   const used = new Set<number>([
-    80,
+    settings.config.service.nginxPort,
     settings.ports.php,
     settings.ports.mysql,
     settings.config.service.sslPort

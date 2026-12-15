@@ -43,7 +43,7 @@ const form = ref({
   domainsText: '',
   projectDir: '',
   publicDir: '',
-  portText: '80',
+  portText: defaultSitePort(),
   phpVersion: '',
   nodeVersion: '',
   indexFiles: defaultIndexFiles(false),
@@ -260,8 +260,13 @@ const hostsHint = computed(() => {
 const nginxHint = computed(() => {
   const info = state.value
   if (!info) return ''
-  return `Nginx 固定监听 ${info.nginxPort}；HTTPS 端口 ${info.sslPort}`
+  return `Nginx 监听 ${info.nginxPort} 端口${info.nginxPort === 80 ? '' : '（访问站点要带 :端口）'}；HTTPS 端口 ${info.sslPort}`
 })
+
+/** 新建站点默认端口跟随 Nginx HTTP 端口 */
+function defaultSitePort(): string {
+  return String(state.value?.nginxPort || 80)
+}
 
 function humanize(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -323,7 +328,7 @@ function resetForm(): void {
     domainsText: '',
     projectDir: '',
     publicDir: '',
-    portText: '80',
+    portText: defaultSitePort(),
     phpVersion: firstPhp,
     nodeVersion: '',
     indexFiles: defaultIndexFiles(Boolean(firstPhp)),
@@ -394,7 +399,7 @@ async function submit(): Promise<void> {
   // 端口输入框是 type="number"，Vue 会把 v-model 值转成数字，这里统一按字符串处理
   const port = Number(String(form.value.portText).trim())
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    error.value = '端口需为 1-65535 之间的整数（默认 80）'
+    error.value = '端口需为 1-65535 之间的整数（默认跟随 Nginx HTTP 端口）'
     return
   }
   const input: SiteInput = {
@@ -631,7 +636,7 @@ onMounted(async () => {
             </label>
             <label>
               HTTP 端口
-              <input v-model="form.portText" type="number" min="1" max="65535" placeholder="80" />
+              <input v-model="form.portText" type="number" min="1" max="65535" :placeholder="defaultSitePort()" />
             </label>
             <label>
               PHP 版本
@@ -692,7 +697,7 @@ onMounted(async () => {
             </label>
           </div>
           <p class="tip">
-            端口为必填项，默认 80；PHP 选择「不使用 PHP」时站点为纯静态，.php 请求直接返回 404。上面的配置会原样写入该站点 server 块内，可用于 location /、伪静态规则、额外 location、header 等；「插入常用片段」只是把模板追加到文本框，不会覆盖已写内容。保存前会跑 nginx -t 校验，写错时保留原配置并提示错误行。
+            端口为必填项，默认跟随 Nginx HTTP 端口；PHP 选择「不使用 PHP」时站点为纯静态，.php 请求直接返回 404。上面的配置会原样写入该站点 server 块内，可用于 location /、伪静态规则、额外 location、header 等；「插入常用片段」只是把模板追加到文本框，不会覆盖已写内容。保存前会跑 nginx -t 校验，写错时保留原配置并提示错误行。
           </p>
           <div class="form-actions">
             <button class="ghost tiny" @click="cancelForm">取消</button>

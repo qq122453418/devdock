@@ -56,7 +56,7 @@ function validateSite(input: SiteInput): void {
   } catch (error) {
     throw invalidArgument((error as Error).message)
   }
-  const port = Number(input.port ?? 80)
+  const port = input.port === undefined ? settings.config.service.nginxPort : Number(input.port)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw invalidArgument('站点端口需为 1-65535 之间的整数')
   }

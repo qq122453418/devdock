@@ -32,7 +32,13 @@ export const configCommands: CommandDefinition<any, any>[] = [
     },
     handler: async (input: { config: AppConfig }, ctx) => {
       if (!input.config || typeof input.config !== 'object') throw invalidArgument('config 必须是对象')
-      if (ctx.dryRun) return { dryRun: true, action: 'config.set', config: normalizeConfig(input.config) }
+      const next = normalizeConfig(input.config)
+      if (next.service.nginxPort === next.service.sslPort) {
+        throw invalidArgument(
+          `Nginx HTTP 端口不能与 HTTPS 端口相同（都是 ${next.service.nginxPort}），请改其中一个`
+        )
+      }
+      if (ctx.dryRun) return { dryRun: true, action: 'config.set', config: next }
       const previous = getConfig()
       const saved = setConfig(input.config)
       try {

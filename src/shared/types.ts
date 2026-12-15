@@ -288,7 +288,8 @@ export interface SiteInput {
   domains: string[]
   projectDir: string
   publicDir?: string
-  port: number
+  /** 站点 HTTP 端口；省略时取当前 Nginx HTTP 端口 */
+  port?: number
   phpVersion: string
   nodeVersion?: string
   indexFiles?: string
@@ -752,6 +753,8 @@ export interface MysqlIniCompleteResult {
 
 /** 服务生成参数 */
 export interface ServiceConfig {
+  /** Nginx 对外 HTTP 端口（默认 80；非 80 时访问站点要带 :端口） */
+  nginxPort: number
   /** 站点 HTTPS 监听端口 */
   sslPort: number
   php: PhpConfig

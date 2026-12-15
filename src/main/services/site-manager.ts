@@ -16,7 +16,7 @@ import { configDir, wwwDir } from '../paths'
 import { getSettings, getSiteTasks, setSiteTasks, setSites } from '../store'
 import { manager } from './process-manager'
 import { listInstalled } from './runtime-manager'
-import { sslCertPath, sslKeyPath, writeNginxConf, NGINX_PORT } from './config-generator'
+import { sslCertPath, sslKeyPath, writeNginxConf, nginxPort } from './config-generator'
 import { issueWithMkcert } from './mkcert'
 import { ensurePhpPorts } from './php-ports'
 import { ensureMysqlPorts } from './mysql-ports'
@@ -273,7 +273,7 @@ export function sitesState(): SitesState {
   const { sites, config } = getSettings()
   return {
     sites: sites.map((site) => ({ ...site, domains: [...site.domains] })),
-    nginxPort: NGINX_PORT,
+    nginxPort: nginxPort(),
     sslPort: config.service.sslPort,
     hosts: hostsStatus(),
     syncs: syncStates()
@@ -297,7 +297,7 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
   const documentRoot = siteDocumentRoot(projectDir, publicDir)
   if (documentRoot.includes('"')) throw new Error('网站目录不能包含双引号')
 
-  const port = Number(input.port)
+  const port = input.port === undefined ? settings.config.service.nginxPort : Number(input.port)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('站点端口需为 1-65535 之间的整数')
   }
