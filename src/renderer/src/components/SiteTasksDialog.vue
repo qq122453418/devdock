@@ -33,6 +33,7 @@ const formOpen = ref(false)
 const editingId = ref('')
 const form = ref({
   kind: 'cron' as 'cron' | 'queue',
+  runner: 'php' as 'php' | 'node',
   name: '',
   command: '',
   cronMode: 'everyMinute' as CronMode,
@@ -166,6 +167,7 @@ function startNew(): void {
   editingId.value = ''
   form.value = {
     kind: 'cron',
+    runner: 'php',
     name: '',
     command: '',
     cronMode: 'everyMinute',
@@ -188,6 +190,7 @@ function startEdit(task: SiteTaskConfig): void {
   const schedule = parseCronToForm(task.cron)
   form.value = {
     kind: task.kind,
+    runner: task.runner,
     name: task.name,
     command: task.command,
     cronMode: schedule.mode,
@@ -219,7 +222,7 @@ async function submit(): Promise<void> {
     return
   }
   if (!command) {
-    formError.value = '请填写传给 PHP 的参数'
+    formError.value = `请填写传给 ${form.value.runner === 'node' ? 'node.exe' : 'php.exe'} 的参数`
     return
   }
   try {
@@ -241,6 +244,7 @@ async function submit(): Promise<void> {
     id: editingId.value || undefined,
     siteId: props.site.id,
     kind: form.value.kind,
+    runner: form.value.runner,
     name,
     command,
     cron: form.value.kind === 'cron' ? cron : '',
@@ -321,7 +325,9 @@ onBeforeUnmount(() => {
         <div>
           <h3>站点任务 · {{ site.name }}</h3>
           <p class="tasks-hint">
-            PHP {{ site.phpVersion || '默认版本' }} · 工作目录 {{ site.projectDir }}
+            PHP {{ site.phpVersion || '默认版本' }}
+            <template v-if="site.nodeVersion"> · Node {{ site.nodeVersion }}</template>
+            · 工作目录 {{ site.projectDir }}
           </p>
         </div>
         <div class="tasks-head-actions">
@@ -350,7 +356,7 @@ onBeforeUnmount(() => {
                 <strong>{{ task.name }}</strong>
                 <span v-if="task.kind === 'queue' && task.autoStart" class="tasks-tag">自启</span>
               </td>
-              <td>{{ task.kind === 'cron' ? '定时' : '队列' }}</td>
+              <td>{{ task.kind === 'cron' ? '定时' : '队列' }} · {{ task.runner === 'node' ? 'Node' : 'PHP' }}</td>
               <td class="tasks-command" :title="task.command">{{ task.command }}</td>
               <td>{{ scheduleText(task) }}</td>
               <td :class="{ 'tasks-running': runtimeOf(task.id)?.running, 'tasks-failed': runtimeOf(task.id)?.lastError }">
@@ -384,7 +390,7 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
         <p v-else-if="!loading" class="tasks-empty">
-          还没有任务。定时任务适合 `artisan schedule:run`，队列适合 `artisan queue:work`。
+          还没有任务。PHP 定时任务适合 `artisan schedule:run`，队列适合 `artisan queue:work`；Node 任务填脚本路径，如 `scripts/worker.js`。
         </p>
 
         <form v-if="formOpen" class="tasks-form" @submit.prevent="submit">
@@ -402,16 +408,32 @@ onBeforeUnmount(() => {
               任务名称
               <input v-model="form.name" maxlength="40" placeholder="例如：每分钟调度 / 队列监听" />
             </label>
+            <label>
+              执行器
+              <select v-model="form.runner">
+                <option value="php">PHP</option>
+                <option value="node">Node.js</option>
+              </select>
+            </label>
           </div>
 
           <label>
-            传给 PHP 的参数
+            {{ form.runner === 'node' ? '传给 node.exe 的参数' : '传给 php.exe 的参数' }}
             <input
               v-model="form.command"
-              placeholder="artisan schedule:run 或 artisan queue:work --tries=3"
+              :placeholder="
+                form.runner === 'node'
+                  ? 'scripts/cron.js 或 scripts/worker.js'
+                  : 'artisan schedule:run 或 artisan queue:work --tries=3'
+              "
             />
             <span class="tasks-field-hint">
-              前面会自动拼接站点 PHP 版本对应的 php.exe，工作目录为站点根目录；不支持 shell 管道。
+              <template v-if="form.runner === 'node'">
+                前面会自动拼接站点绑定的 Node 版本对应的 node.exe（未绑定用默认版本），工作目录为站点项目目录；不支持 shell 管道。
+              </template>
+              <template v-else>
+                前面会自动拼接站点 PHP 版本对应的 php.exe，工作目录为站点项目目录；不支持 shell 管道。
+              </template>
             </span>
           </label>
 

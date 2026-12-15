@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { getSettings, getSiteTasks, setSiteTasks } from '../store'
 import { resolveActive, versionDir } from './runtime-manager'
+import { nodeVersionDir, resolveActiveNode } from './node-runtime'
 import { phpIniPath } from './config-generator'
 import { readTail } from './process-manager'
 import { siteTasksLogDir, tasksDataDir } from '../paths'
@@ -221,26 +222,41 @@ function findSite(siteId: string): SiteConfig | undefined {
   return getSettings().sites.find((site) => site.id === siteId)
 }
 
-interface PhpSpec {
+interface RunSpec {
   exe: string
   args: string[]
   cwd: string
   version: string
 }
 
-function phpSpec(task: SiteTaskConfig): PhpSpec {
+/**
+ * 按任务的执行器拼出可执行文件与参数：
+ * - php：站点 PHP 版本（空则默认 PHP）的 php.exe，存在 gen ini 时加 -c；
+ * - node：站点绑定的 Node 版本（空则默认 Node）的 node.exe。
+ * 两者都只拆分参数，不经过 shell；工作目录统一为站点项目目录。
+ */
+function taskSpec(task: SiteTaskConfig): RunSpec {
   const site = findSite(task.siteId)
   if (!site) throw new Error('站点不存在或已被删除')
-  const version = site.phpVersion || resolveActive('php')
-  if (!version) throw new Error('没有可用的 PHP，请先安装 PHP 或在站点里选择版本')
-  const exe = join(versionDir('php', version), 'php.exe')
-  if (!existsSync(exe)) throw new Error(`PHP ${version} 未安装或缺少 php.exe`)
   const cwd = site.projectDir
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
     throw new Error(`项目目录不存在：${cwd}`)
   }
   const userArgs = splitCommandLine(task.command)
   if (!userArgs.length) throw new Error('任务命令为空')
+
+  if (task.runner === 'node') {
+    const version = site.nodeVersion || resolveActiveNode()
+    if (!version) throw new Error('没有可用的 Node，请先安装 Node 或在站点里绑定版本')
+    const exe = join(nodeVersionDir(version), 'node.exe')
+    if (!existsSync(exe)) throw new Error(`Node ${version} 未安装或缺少 node.exe`)
+    return { exe, args: userArgs, cwd, version }
+  }
+
+  const version = site.phpVersion || resolveActive('php')
+  if (!version) throw new Error('没有可用的 PHP，请先安装 PHP 或在站点里选择版本')
+  const exe = join(versionDir('php', version), 'php.exe')
+  if (!existsSync(exe)) throw new Error(`PHP ${version} 未安装或缺少 php.exe`)
   const ini = phpIniPath(version)
   const args = existsSync(ini) ? ['-c', ini, ...userArgs] : userArgs
   return { exe, args, cwd, version }
@@ -298,16 +314,18 @@ export function taskState(siteId?: string): SiteTasksState {
 export function validateTaskInput(input: SiteTaskInput): {
   siteId: string
   kind: SiteTaskConfig['kind']
+  runner: SiteTaskConfig['runner']
   name: string
   command: string
   cron: string
 } {
   const kind = input.kind === 'cron' || input.kind === 'queue' ? input.kind : null
   if (!kind) throw new Error('任务类型只能是 cron 或 queue')
+  const runner = input.runner === 'node' ? 'node' : 'php'
   const siteId = typeof input.siteId === 'string' ? input.siteId.trim() : ''
   if (!siteId || !findSite(siteId)) throw new Error('站点不存在或已被删除')
   const command = normalizeTaskCommand(input.command)
-  if (!command) throw new Error('PHP 命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
+  if (!command) throw new Error('任务命令不能为空，且不能包含换行或空字符（最多 2000 字符）')
   const rawName = typeof input.name === 'string' ? input.name.trim() : ''
   if (rawName.length > 40) throw new Error('任务名称最多 40 个字符')
   const name = rawName || taskDefaultName(kind)
@@ -321,11 +339,11 @@ export function validateTaskInput(input: SiteTaskInput): {
     (task) => task.siteId === siteId && task.name === name && task.id !== input.id
   )
   if (duplicate) throw new Error(`站点下已有同名任务「${name}」`)
-  return { siteId, kind, name, command, cron }
+  return { siteId, kind, runner, name, command, cron }
 }
 
 export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
-  const { siteId, kind, name, command, cron } = validateTaskInput(input)
+  const { siteId, kind, runner, name, command, cron } = validateTaskInput(input)
   const tasks = getSiteTasks()
   const existing = input.id ? tasks.find((task) => task.id === input.id) : undefined
   if (input.id && !existing) throw new Error(`任务不存在：${input.id}`)
@@ -335,6 +353,7 @@ export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
     id: existing?.id ?? randomUUID(),
     siteId,
     kind,
+    runner,
     name,
     command,
     cron: kind === 'cron' ? cron : '',
@@ -360,13 +379,14 @@ export async function saveTask(input: SiteTaskInput): Promise<SiteTasksState> {
   }
 
   const wasQueueRunning = Boolean(queues.get(task.id) && !queues.get(task.id)!.stopping)
+  const specChanged = Boolean(existing && (existing.command !== command || existing.runner !== runner))
   if (existing?.kind === 'cron' && kind === 'queue') {
     await stopCronRun(task.id)
   }
-  if (existing?.kind === 'queue' && (kind !== 'queue' || existing.command !== command)) {
+  if (existing?.kind === 'queue' && (kind !== 'queue' || specChanged)) {
     await stopQueueInternal(task.id)
   }
-  if (existing?.kind === 'queue' && kind === 'queue' && existing.command !== command && wasQueueRunning) {
+  if (existing?.kind === 'queue' && kind === 'queue' && specChanged && wasQueueRunning) {
     await startQueueInternal(task.id)
   }
   ensureMeta(task.id).lastError = ''
@@ -464,9 +484,18 @@ async function startQueueInternal(id: string): Promise<SiteTasksState> {
   if (existing && !existing.stopping) return taskState()
 
   shuttingDown = false
-  const spec = phpSpec(task)
+  let spec: RunSpec
+  try {
+    spec = taskSpec(task)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    ensureMeta(id).lastError = message
+    appendLog(id, `[${stamp()}] 启动失败：${message}`)
+    throw error
+  }
   const stream = openTaskLog(id)
   stream.write(`[${stamp()}] 启动队列：${spec.exe} ${task.command}\n`)
+  ensureMeta(id).lastError = ''
 
   let child: ChildProcess
   try {
@@ -519,9 +548,9 @@ function runCron(task: SiteTaskConfig): Promise<void> {
       reject(new Error('任务正在执行'))
       return
     }
-    let spec: PhpSpec
+    let spec: RunSpec
     try {
-      spec = phpSpec(task)
+      spec = taskSpec(task)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       ensureMeta(task.id).lastError = message
@@ -712,7 +741,7 @@ export async function stopSiteTasks(siteId: string): Promise<void> {
   }
 }
 
-/** 站点根目录 / PHP 版本变化后，重启该站点正在运行的队列 */
+/** 站点根目录 / PHP 版本 / Node 版本变化后，重启该站点正在运行的队列 */
 export async function restartSiteQueues(siteId: string): Promise<void> {
   const tasks = getSiteTasks().filter((task) => task.siteId === siteId && task.kind === 'queue')
   for (const task of tasks) {
@@ -727,12 +756,26 @@ export async function restartSiteQueues(siteId: string): Promise<void> {
   }
 }
 
-/** 删除某个 PHP 版本前，停止使用该版本（含回落到默认版本）的队列与正在执行的定时任务 */
+/** 删除某个 PHP 版本前，停止使用该版本（含回落到默认版本）的 PHP 队列与正在执行的定时任务 */
 export async function stopTasksUsingPhp(version: string): Promise<void> {
   for (const task of getSiteTasks()) {
+    if (task.runner !== 'php') continue
     const site = findSite(task.siteId)
     if (!site) continue
     const resolved = site.phpVersion || resolveActive('php')
+    if (resolved !== version) continue
+    if (task.kind === 'queue') await stopQueueInternal(task.id)
+    else await stopCronRun(task.id)
+  }
+}
+
+/** 删除某个 Node 版本前，停止使用该版本（含回落到默认版本）的 Node 队列与正在执行的定时任务 */
+export async function stopTasksUsingNode(version: string): Promise<void> {
+  for (const task of getSiteTasks()) {
+    if (task.runner !== 'node') continue
+    const site = findSite(task.siteId)
+    if (!site) continue
+    const resolved = site.nodeVersion || resolveActiveNode()
     if (resolved !== version) continue
     if (task.kind === 'queue') await stopQueueInternal(task.id)
     else await stopCronRun(task.id)

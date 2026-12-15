@@ -380,7 +380,8 @@ export async function saveSite(input: SiteInput): Promise<SitesState> {
     previous &&
     (previous.projectDir !== site.projectDir ||
       previous.publicDir !== site.publicDir ||
-      previous.phpVersion !== site.phpVersion)
+      previous.phpVersion !== site.phpVersion ||
+      previous.nodeVersion !== site.nodeVersion)
   ) {
     await restartSiteQueues(site.id)
   }

@@ -264,7 +264,7 @@ export interface SiteConfig {
   port: number
   /** 站点 PHP 版本；空字符串表示纯静态，不接 PHP */
   phpVersion: string
-  /** 绑定的 Node 版本；空串表示不绑定（首版只记录，不参与任务执行） */
+  /** 绑定的 Node 版本；空串表示不绑定（node 任务回落到默认版本） */
   nodeVersion: string
   /** index 文件顺序，空格分隔；缺省按 PHP / 纯静态取默认 */
   indexFiles: string
@@ -293,13 +293,18 @@ export interface SiteInput {
 
 export type SiteTaskKind = 'cron' | 'queue'
 
+/** 任务执行器：php.exe 或 node.exe，两者都只拼接参数、不经过 shell */
+export type SiteTaskRunner = 'php' | 'node'
+
 /** 站点级任务：定时任务或队列常驻进程 */
 export interface SiteTaskConfig {
   id: string
   siteId: string
   kind: SiteTaskKind
+  /** 执行器；缺省 php（旧 settings.json 兼容） */
+  runner: SiteTaskRunner
   name: string
-  /** 传给 php.exe 的参数，不含 php.exe 本身，如 "artisan schedule:run" */
+  /** 传给 php.exe / node.exe 的参数，不含可执行文件本身，如 "artisan schedule:run" */
   command: string
   /** 5 字段 cron；queue 恒为空串 */
   cron: string
@@ -317,6 +322,7 @@ export interface SiteTaskInput {
   id?: string
   siteId: string
   kind: SiteTaskKind
+  runner?: SiteTaskRunner
   name: string
   command: string
   cron?: string

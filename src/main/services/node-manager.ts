@@ -16,6 +16,7 @@ import {
 } from '../store'
 import { syncGlobalCommands, nodeCommandInfo } from './env-path'
 import { isNodeInstalled, listInstalledNode, nodeVersionDir, resolveActiveNode } from './node-runtime'
+import { stopTasksUsingNode } from './task-manager'
 import type { NodeCatalogItem, NodeDownloadProgress, NodeState } from '../../shared/types'
 
 const NODE_INDEX_URL = 'https://nodejs.org/dist/index.json'
@@ -331,6 +332,8 @@ export async function removeNodeVersion(version: string): Promise<void> {
   const ver = normalizeNodeVersion(version)
   const dir = nodeVersionDir(ver)
   if (!existsSync(dir)) throw new Error(`Node ${ver} 未安装`)
+  // 队列 / 正在执行的定时任务会占用 node.exe，先停掉再删目录
+  await stopTasksUsingNode(ver)
   rmSync(dir, { recursive: true, force: true })
   rmSync(`${dir}.bak`, { recursive: true, force: true })
   resolveActiveNode()

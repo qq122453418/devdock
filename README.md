@@ -24,7 +24,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - MongoDB：库 / 集合浏览、文档预览与 JSON 条件查询（默认无认证）
 - PostgreSQL：EDB 官方 Windows 包在线版本目录与多版本下载 / 导入、端口分配、首次自动 initdb、启停与日志；每版本可配置 `max_connections` / `shared_buffers` 等参数（写入 postgresql.conf）；面板可浏览数据库与 public 表、执行 SQL、新建 / 删除数据库（本机 trust 认证）
 - 开发同步：BrowserSync 监听站点项目目录自动刷新，可配置端口、访问路径与局域网
-- 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
+- 站点任务：站点级定时任务（应用内 cron，仅 DevDock 运行时执行）与队列常驻进程，可用站点 PHP 版本的 `php.exe` 或绑定 Node 版本的 `node.exe` 执行，支持随应用启动、崩溃重启、日志查看；计划可语义化选择（每分钟 / 每小时 / 每天 / 每周 / 每月等）
 - 接口调试：集合 / 目录 / 请求三级管理，支持拖动排序、跨目录移动与一键克隆；环境与全局变量、Cookie、主进程发请求（避开 CORS 与自签证书限制）、断言与变量提取、前置 / 后置脚本、集合批量运行、cURL 与 OpenAPI / Swagger 导入；脚本与请求体使用 Monaco 编辑器，带语法高亮、错误提示与 DevDock 脚本 API 补全；请求说明与示例可直接渲染成接口文档并导出 Markdown
 - 接口 Mock：基于集合里请求的示例响应起本地 Mock 服务，调用方把 `baseURL` 指向 Mock 端口即可联调；支持 `{id}` / `:id` 路径参数、`__status` / `__delay` / `__example` 覆盖、CORS 与命中日志，CLI / MCP 可启停
 - 本地邮件：一键下载 Mailpit，SMTP 收信 + Web 查看界面；PHP 项目把邮件服务器指向 `127.0.0.1:1025` 即可调试发信，端口可改

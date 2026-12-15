@@ -58,11 +58,17 @@ const TASK_INPUT_PROPERTIES: Record<string, SchemaProperty> = {
   siteId: { type: 'string', description: '站点 id；与 site 二选一' },
   site: { type: 'string', description: '站点 id / 名称 / 域名；未提供 siteId 时用它在内部解析' },
   kind: { type: 'string', enum: ['cron', 'queue'], description: 'cron = 定时任务；queue = 常驻队列进程' },
+  runner: {
+    type: 'string',
+    enum: ['php', 'node'],
+    description:
+      '执行器：php（默认）= 站点 PHP 版本的 php.exe；node = 站点绑定的 Node 版本（未绑定用默认版本）的 node.exe'
+  },
   name: { type: 'string', description: '任务名称，同站点唯一，最多 40 个字符' },
   command: {
     type: 'string',
     description:
-      '传给站点 PHP 版本 php.exe 的参数，不含 php.exe 本身。例如 artisan schedule:run、artisan queue:work --tries=3；不经过 shell，不支持管道'
+      '传给解释器的参数，不含 php.exe / node.exe 本身。PHP 例如 artisan schedule:run、artisan queue:work --tries=3；Node 例如 scripts/cron.js；不经过 shell，不支持管道'
   },
   cron: {
     type: 'string',
@@ -140,7 +146,7 @@ export const taskCommands: CommandDefinition<any, any>[] = [
   {
     name: 'task.save',
     summary:
-      '新增或更新站点任务：cron 定时任务或 queue 常驻队列；command 只填传给 PHP 的参数（不带 php.exe）',
+      '新增或更新站点任务：cron 定时任务或 queue 常驻队列；runner 选 php 或 node，command 只填传给解释器的参数（不带 php.exe / node.exe）',
     scopes: ['task:write'],
     risk: 'write',
     inputSchema: {
@@ -149,7 +155,7 @@ export const taskCommands: CommandDefinition<any, any>[] = [
         task: {
           type: 'object',
           description:
-            '任务配置。新建 cron 示例：{"site":"blog","kind":"cron","name":"每分钟调度","command":"artisan schedule:run","cron":"* * * * *"}；queue 示例：{"site":"blog","kind":"queue","name":"队列","command":"artisan queue:work --tries=3","autoStart":true}。更新时传 id 并可只传要改的字段。',
+            '任务配置。新建 cron 示例：{"site":"blog","kind":"cron","name":"每分钟调度","command":"artisan schedule:run","cron":"* * * * *"}；queue 示例：{"site":"blog","kind":"queue","name":"队列","command":"artisan queue:work --tries=3","autoStart":true}；Node 示例：{"site":"blog","kind":"queue","runner":"node","name":"Node 队列","command":"scripts/worker.js"}。更新时传 id 并可只传要改的字段。',
           properties: TASK_INPUT_PROPERTIES
         }
       },

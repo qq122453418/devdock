@@ -1,4 +1,4 @@
-import type { SiteTaskConfig, SiteTaskKind } from './types'
+import type { SiteTaskConfig, SiteTaskKind, SiteTaskRunner } from './types'
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const COMMAND_MAX = 2000
@@ -30,6 +30,7 @@ export function normalizeSiteTask(
   if (!raw || typeof raw !== 'object') return null
   const value = raw as Record<string, unknown>
   const kind = value.kind === 'cron' || value.kind === 'queue' ? value.kind : null
+  const runner: SiteTaskRunner = value.runner === 'node' ? 'node' : 'php'
   const siteId = typeof value.siteId === 'string' ? value.siteId.trim() : ''
   const command = normalizeTaskCommand(value.command)
   const id = typeof value.id === 'string' ? value.id.trim() : ''
@@ -47,6 +48,7 @@ export function normalizeSiteTask(
     id,
     siteId,
     kind,
+    runner,
     name: nameText || taskDefaultName(kind),
     command,
     cron: kind === 'cron' ? cronText : '',
@@ -59,7 +61,7 @@ export function normalizeSiteTask(
 }
 
 /**
- * 拆分传给 php.exe 的参数：只按空白与引号，双引号内支持 \" 与 \\，单引号原样。
+ * 拆分传给 php.exe / node.exe 的参数：只按空白与引号，双引号内支持 \" 与 \\，单引号原样。
  * 不解析变量、管道、通配；永远不经过 shell。
  */
 export function splitCommandLine(text: string): string[] {

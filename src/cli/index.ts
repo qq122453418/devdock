@@ -461,6 +461,7 @@ async function taskInput(args: ParsedArgs, info: ControlFile, base?: Record<stri
   if (flag(args, 'id')) next.id = flag(args, 'id')
   if (flag(args, 'site')) next.siteId = await resolveSiteId(info, required(flag(args, 'site'), '缺少 --site'))
   if (flag(args, 'kind')) next.kind = flag(args, 'kind')
+  if (flag(args, 'runner')) next.runner = flag(args, 'runner')
   if (flag(args, 'name')) next.name = flag(args, 'name')
   if (flag(args, 'command') !== undefined) next.command = flag(args, 'command')
   if (flag(args, 'cron') !== undefined) next.cron = flag(args, 'cron')
@@ -701,7 +702,7 @@ async function resolveRequest(args: ParsedArgs, info: ControlFile): Promise<Requ
           if (!task.siteId) throw new Error('缺少 --site（站点 id / 名称 / 域名）')
           if (!task.kind) throw new Error('缺少 --kind（cron / queue）')
           if (!task.name) throw new Error('缺少 --name')
-          if (!task.command) throw new Error('缺少 --command（传给 PHP 的参数）')
+          if (!task.command) throw new Error('缺少 --command（传给 php.exe / node.exe 的参数）')
           return { command: 'task.save', params: { task } }
         }
         case 'update': {
@@ -1092,6 +1093,7 @@ function formatResult(request: Request, data: unknown): string {
         id: string
         siteId: string
         kind: string
+        runner: string
         name: string
         command: string
         cron: string
@@ -1124,7 +1126,7 @@ function formatResult(request: Request, data: unknown): string {
           : runtime?.lastError
             ? `失败：${runtime.lastError}`
             : '已停止'
-        return `${task.name}  [${task.kind}]  ${schedule}  ${status}  ${task.command}`
+        return `${task.name}  [${task.kind}/${task.runner}]  ${schedule}  ${status}  ${task.command}`
       })
       .join('\n')
   }
@@ -1311,7 +1313,7 @@ const HELP = `DevDock 命令行（与界面共用命令内核）
   site 表单参数：--name --domain --project-dir --public-dir --php --node --port --index --nginx --notes --ssl
   site hosts apply|restore|preview
   site sync <站点> on|off
-  task list [站点] | task add --site <站点> --kind cron|queue --name <名称> --command <PHP 参数>
+  task list [站点] | task add --site <站点> --kind cron|queue [--runner php|node] --name <名称> --command <参数>
   task get <任务>
   task update <任务> [--command ...] [--cron ...] [--enable|--disable]
   task remove <任务> --confirm <任务名>
