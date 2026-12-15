@@ -173,17 +173,82 @@ function forwardToast(text: string, type: 'ok' | 'err'): void {
   emit('toast', text, type)
 }
 
+/** 分面筛选里的「不限」取值；PHP 版本 / Node 版本的空串本身有意义（静态站、未绑定） */
+const ANY = '*'
+
 const filter = ref('')
+const facetPhp = ref(ANY)
+const facetNode = ref(ANY)
+const facetSsl = ref(ANY)
+const facetSync = ref(ANY)
+
+/** 筛选项按现有站点里的实际取值生成，避免列出没站点在用的版本 */
+const phpFacets = computed(() =>
+  [...new Set((state.value?.sites ?? []).map((site) => site.phpVersion))].sort()
+)
+const nodeFacets = computed(() =>
+  [...new Set((state.value?.sites ?? []).map((site) => site.nodeVersion))].sort()
+)
+
+/** 项目信息是富文本，取值时先过滤再剥标签，只按纯文本参与匹配 */
+function notesText(html: string): string {
+  return sanitizeNotes(html)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+}
+
+/** 关键词匹配的全部字段：站点名、域名、目录、PHP / Node 版本、端口、index、项目信息、协议与同步状态 */
+function siteKeywords(site: SiteConfig): string[] {
+  const sync = syncOf(site.id)
+  const sslLabel = site.ssl ? 'https ssl 已启用' : 'http 未启用'
+  return [
+    site.name,
+    ...site.domains,
+    site.projectDir,
+    site.publicDir,
+    site.phpVersion || '纯静态',
+    site.nodeVersion || '未绑定',
+    String(site.port),
+    site.indexFiles || defaultIndexFiles(Boolean(site.phpVersion)),
+    notesText(site.notes),
+    sslLabel,
+    sync ? '开发同步 已开启' : '开发同步 未开启',
+    sync?.localUrl ?? ''
+  ]
+}
+
 const filteredSites = computed(() => {
   const keyword = filter.value.trim().toLowerCase()
   const sites = state.value?.sites ?? []
-  if (!keyword) return sites
-  return sites.filter((site) =>
-    [site.name, site.projectDir, site.publicDir, site.phpVersion, ...site.domains].some((value) =>
-      value.toLowerCase().includes(keyword)
-    )
-  )
+  return sites.filter((site) => {
+    if (facetPhp.value !== ANY && site.phpVersion !== facetPhp.value) return false
+    if (facetNode.value !== ANY && site.nodeVersion !== facetNode.value) return false
+    if (facetSsl.value === 'on' && !site.ssl) return false
+    if (facetSsl.value === 'off' && site.ssl) return false
+    const syncing = Boolean(syncOf(site.id))
+    if (facetSync.value === 'on' && !syncing) return false
+    if (facetSync.value === 'off' && syncing) return false
+    if (!keyword) return true
+    return siteKeywords(site).some((value) => value.toLowerCase().includes(keyword))
+  })
 })
+
+const hasFilter = computed(
+  () =>
+    Boolean(filter.value.trim()) ||
+    facetPhp.value !== ANY ||
+    facetNode.value !== ANY ||
+    facetSsl.value !== ANY ||
+    facetSync.value !== ANY
+)
+
+function clearFilters(): void {
+  filter.value = ''
+  facetPhp.value = ANY
+  facetNode.value = ANY
+  facetSsl.value = ANY
+  facetSync.value = ANY
+}
 
 const hostsHint = computed(() => {
   const hosts = state.value?.hosts
@@ -641,13 +706,35 @@ onMounted(async () => {
               v-model="filter"
               class="filter-input"
               type="search"
-              placeholder="筛选：站点名 / 域名 / 目录 / PHP 版本"
+              placeholder="筛选：站点名 / 域名 / 目录 / PHP / Node / 端口 / index / 项目信息"
               aria-label="筛选站点"
             />
+            <select v-model="facetPhp" class="filter-select" aria-label="按 PHP 版本筛选">
+              <option :value="ANY">全部 PHP</option>
+              <option v-for="version in phpFacets" :key="`php-${version}`" :value="version">
+                {{ version || '纯静态' }}
+              </option>
+            </select>
+            <select v-model="facetNode" class="filter-select" aria-label="按 Node 版本筛选">
+              <option :value="ANY">全部 Node</option>
+              <option v-for="version in nodeFacets" :key="`node-${version}`" :value="version">
+                {{ version || '未绑定' }}
+              </option>
+            </select>
+            <select v-model="facetSsl" class="filter-select" aria-label="按协议筛选">
+              <option :value="ANY">全部协议</option>
+              <option value="on">HTTPS</option>
+              <option value="off">HTTP</option>
+            </select>
+            <select v-model="facetSync" class="filter-select" aria-label="按开发同步筛选">
+              <option :value="ANY">同步不限</option>
+              <option value="on">已开同步</option>
+              <option value="off">未开同步</option>
+            </select>
             <span class="muted">
-              {{ filter.trim() ? `${filteredSites.length} / ${state?.sites.length ?? 0} 个站点` : `共 ${state?.sites.length ?? 0} 个站点` }}
+              {{ hasFilter ? `${filteredSites.length} / ${state?.sites.length ?? 0} 个站点` : `共 ${state?.sites.length ?? 0} 个站点` }}
             </span>
-            <button v-if="filter" class="ghost tiny" @click="filter = ''">清除</button>
+            <button v-if="hasFilter" class="ghost tiny" @click="clearFilters">清除筛选</button>
           </div>
           <table v-if="state?.sites.length">
             <thead>
@@ -938,6 +1025,7 @@ onMounted(async () => {
 .list-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -954,6 +1042,20 @@ onMounted(async () => {
 }
 
 .filter-input:focus {
+  border-color: var(--accent);
+}
+
+.filter-select {
+  padding: 6px 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.filter-select:focus {
   border-color: var(--accent);
 }
 
