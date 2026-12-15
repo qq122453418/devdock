@@ -1,4 +1,4 @@
-import { getConfig, normalizeConfig, setConfig } from '../store'
+import { getConfig, getConfigDefaults, normalizeConfig, setConfig } from '../store'
 import { refreshNginx } from '../services/site-manager'
 import type { AppConfig } from '../../shared/types'
 import { invalidArgument, type CommandDefinition } from './types'
@@ -11,6 +11,14 @@ export const configCommands: CommandDefinition<any, any>[] = [
     risk: 'read',
     inputSchema: { type: 'object', properties: {} },
     handler: () => getConfig()
+  },
+  {
+    name: 'config.defaults',
+    summary: '读取内置默认值（供界面恢复默认值使用）',
+    scopes: ['config:read'],
+    risk: 'read',
+    inputSchema: { type: 'object', properties: {} },
+    handler: () => getConfigDefaults()
   },
   {
     name: 'config.set',

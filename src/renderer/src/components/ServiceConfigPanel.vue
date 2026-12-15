@@ -13,6 +13,7 @@ import type {
   RedisConfigState,
   ServiceKind
 } from '../../../shared/types'
+import RangeHint from './RangeHint.vue'
 
 const props = defineProps<{
   kind: ServiceKind
@@ -32,6 +33,11 @@ const emit = defineEmits<{
 const error = ref('')
 const busy = ref(false)
 const config = ref<AppConfig | null>(null)
+const defaults = ref<AppConfig | null>(null)
+const restartPhp = ref(true)
+const restartMysql = ref(true)
+const restartRedis = ref(true)
+const restartNginx = ref(true)
 
 const versions = ref<string[]>([])
 const version = ref('')
@@ -135,6 +141,56 @@ function humanize(err: unknown): string {
     .replace(/^(?:Error|TypeError|RangeError|DOMException): /, '')
 }
 
+/** 保存只填表单，不写盘 */
+function restorePhpDefaults(): void {
+  if (!defaults.value || !phpForm.value) return
+  phpForm.value = { ...defaults.value.service.php, extensions: [...phpForm.value.extensions] }
+  emit('toast', '已填入 PHP 默认参数，保存后生效', 'ok')
+}
+
+function restoreMysqlDefaults(): void {
+  if (!defaults.value || !mysqlForm.value) return
+  mysqlForm.value = { ...defaults.value.service.mysql }
+  emit('toast', '已填入 MySQL 默认参数，保存后生效', 'ok')
+}
+
+function restoreRedisDefaults(): void {
+  if (!defaults.value || !redisForm.value) return
+  redisForm.value = { ...defaults.value.service.redis }
+  emit('toast', '已填入 Redis 默认参数，保存后生效', 'ok')
+}
+
+function restoreNginxDefaults(): void {
+  if (!defaults.value || !config.value) return
+  config.value = {
+    ...config.value,
+    service: {
+      ...config.value.service,
+      sslPort: defaults.value.service.sslPort,
+      nginx: { ...defaults.value.service.nginx }
+    }
+  }
+  emit('toast', '已填入 Nginx 默认参数，保存后重建配置', 'ok')
+}
+
+/** 保存成功后按需重启该版本；未运行时不启动 */
+async function restartNote(
+  enabled: boolean,
+  kind: ServiceKind,
+  target: string
+): Promise<{ note: string; type: 'ok' | 'err' }> {
+  if (!enabled) return { note: '，重启该版本后生效', type: 'ok' }
+  try {
+    const result = await window.api.restartVersion(kind, target)
+    return {
+      note: result.restarted ? '并已重启' : '（该版本未在运行，未重启）',
+      type: 'ok'
+    }
+  } catch (err) {
+    return { note: `，重启失败：${humanize(err)}`, type: 'err' }
+  }
+}
+
 function openCustomDir(): void {
   void window.api.openPath('nginx-custom')
 }
@@ -234,6 +290,7 @@ async function loadNginxModules(): Promise<void> {
 async function load(): Promise<void> {
   error.value = ''
   try {
+    defaults.value = await window.api.configDefaults()
     if (props.kind === 'php') {
       const snapshot = await window.api.getState()
       versions.value = snapshot.installed.php
@@ -303,7 +360,8 @@ async function savePhp(): Promise<void> {
     phpState.value = state
     phpForm.value = { ...state.config, extensions: [...state.config.extensions] }
     phpExts.value = [...state.config.extensions]
-    emit('toast', `PHP ${version.value} 配置已保存，重启该版本后生效`, 'ok')
+    const note = await restartNote(restartPhp.value, 'php', version.value)
+    emit('toast', `PHP ${version.value} 配置已保存${note.note}`, note.type)
     emit('close')
   } catch (err) {
     error.value = humanize(err)
@@ -320,7 +378,8 @@ async function saveMysql(): Promise<void> {
     const state = await window.api.mysqlSaveConfig(mysqlVersion.value, { ...mysqlForm.value })
     mysqlState.value = state
     mysqlForm.value = { ...state.config }
-    emit('toast', `MySQL ${mysqlVersion.value} 配置已保存，重启该版本后生效`, 'ok')
+    const note = await restartNote(restartMysql.value, 'mysql', mysqlVersion.value)
+    emit('toast', `MySQL ${mysqlVersion.value} 配置已保存${note.note}`, note.type)
     emit('close')
   } catch (err) {
     error.value = humanize(err)
@@ -337,7 +396,8 @@ async function saveRedis(): Promise<void> {
     const state = await window.api.redisSaveConfig(redisVersion.value, { ...redisForm.value })
     redisState.value = state
     redisForm.value = { ...state.config }
-    emit('toast', `Redis ${redisVersion.value} 配置已保存，重启该版本后生效`, 'ok')
+    const note = await restartNote(restartRedis.value, 'redis', redisVersion.value)
+    emit('toast', `Redis ${redisVersion.value} 配置已保存${note.note}`, note.type)
     emit('close')
   } catch (err) {
     error.value = humanize(err)
@@ -366,7 +426,17 @@ async function save(): Promise<void> {
     const saved = await window.api.saveConfig(JSON.parse(JSON.stringify(config.value)))
     config.value = saved
     emit('config', saved)
-    emit('toast', props.kind === 'nginx' ? 'Nginx 参数已保存，配置已重新生成' : '参数已保存', 'ok')
+    const isNginx = props.kind === 'nginx'
+    if (isNginx && restartNginx.value) {
+      try {
+        await window.api.restart('nginx')
+        emit('toast', 'Nginx 参数已保存并已重启', 'ok')
+      } catch (err) {
+        emit('toast', `Nginx 参数已保存，重启失败：${humanize(err)}`, 'err')
+      }
+    } else {
+      emit('toast', isNginx ? 'Nginx 参数已保存，配置已重新生成' : '参数已保存', 'ok')
+    }
     emit('close')
   } catch (err) {
     error.value = humanize(err)
@@ -534,10 +604,12 @@ onMounted(() => void load())
                 <label class="field">
                   <span>max_execution_time（秒）</span>
                   <input v-model.number="phpForm.maxExecutionTime" type="number" min="0" max="86400" />
+                  <RangeHint :value="phpForm.maxExecutionTime" :min="0" :max="86400" unit="秒" />
                 </label>
                 <label class="field">
                   <span>max_input_time（秒，-1 不限）</span>
                   <input v-model.number="phpForm.maxInputTime" type="number" min="-1" max="86400" />
+                  <RangeHint :value="phpForm.maxInputTime" :min="-1" :max="86400" unit="秒" />
                 </label>
               </div>
               <label class="row">
@@ -598,6 +670,7 @@ onMounted(() => void load())
               <span>HTTPS 监听端口</span>
               <input v-model.number="config.service.sslPort" type="number" min="1" max="65535" />
             </label>
+            <RangeHint :value="config.service.sslPort" :min="1" :max="65535" />
           </section>
 
           <section class="group">
@@ -606,6 +679,7 @@ onMounted(() => void load())
               <label class="field">
                 <span>worker_processes</span>
                 <input v-model.number="config.service.nginx.workerProcesses" type="number" min="1" max="64" />
+                <RangeHint :value="config.service.nginx.workerProcesses" :min="1" :max="64" />
               </label>
               <label class="field">
                 <span>client_max_body_size</span>
@@ -679,10 +753,12 @@ onMounted(() => void load())
                 <label class="field">
                   <span>max_connections</span>
                   <input v-model.number="mysqlForm.maxConnections" type="number" min="1" max="100000" />
+                  <RangeHint :value="mysqlForm.maxConnections" :min="1" :max="100000" />
                 </label>
                 <label class="field">
                   <span>long_query_time（秒）</span>
                   <input v-model.number="mysqlForm.longQueryTime" type="number" min="0" max="3600" />
+                  <RangeHint :value="mysqlForm.longQueryTime" :min="0" :max="3600" unit="秒" />
                 </label>
                 <label class="field">
                   <span>max_allowed_packet</span>
@@ -748,6 +824,7 @@ onMounted(() => void load())
                 <label class="field">
                   <span>maxclients</span>
                   <input v-model.number="redisForm.maxclients" type="number" min="1" max="100000" />
+                  <RangeHint :value="redisForm.maxclients" :min="1" :max="100000" />
                 </label>
                 <label class="field">
                   <span>requirepass（留空表示不设密码）</span>
@@ -771,6 +848,14 @@ onMounted(() => void load())
 
       <footer class="panel-foot">
         <div class="foot-actions">
+          <button
+            v-if="kind === 'php' && phpForm && defaults"
+            class="ghost"
+            :disabled="phpBusy"
+            @click="restorePhpDefaults"
+          >
+            恢复默认值
+          </button>
           <button v-if="kind === 'php' && phpForm" class="ghost" :disabled="phpBusy" @click="openPhpIni">
             打开 php.ini
           </button>
@@ -781,6 +866,14 @@ onMounted(() => void load())
             @click="completePhpIni"
           >
             {{ completing ? '补全中…' : '补全默认配置' }}
+          </button>
+          <button
+            v-if="kind === 'mysql' && mysqlForm && defaults"
+            class="ghost"
+            :disabled="mysqlBusy"
+            @click="restoreMysqlDefaults"
+          >
+            恢复默认值
           </button>
           <button v-if="kind === 'mysql' && mysqlForm" class="ghost" :disabled="mysqlBusy" @click="openMysqlIni">
             打开 my.ini
@@ -793,13 +886,40 @@ onMounted(() => void load())
           >
             {{ mysqlCompleting ? '补全中…' : '补全默认配置' }}
           </button>
+          <button
+            v-if="kind === 'redis' && redisForm && defaults"
+            class="ghost"
+            :disabled="redisBusy"
+            @click="restoreRedisDefaults"
+          >
+            恢复默认值
+          </button>
           <button v-if="kind === 'redis' && redisForm" class="ghost" :disabled="redisBusy" @click="openRedisConf">
             打开 redis.conf
           </button>
           <button v-if="kind === 'redis' && redisForm" class="ghost" @click="openRedisData">数据目录</button>
+          <button v-if="kind === 'nginx' && config && defaults" class="ghost" @click="restoreNginxDefaults">
+            恢复默认值
+          </button>
           <button v-if="kind === 'nginx'" class="ghost" @click="openCustomDir">custom 目录</button>
         </div>
         <div class="foot-actions">
+          <label v-if="kind === 'php' && phpForm" class="foot-check">
+            <input v-model="restartPhp" type="checkbox" />
+            <span>保存后重启该版本</span>
+          </label>
+          <label v-if="kind === 'mysql' && mysqlForm" class="foot-check">
+            <input v-model="restartMysql" type="checkbox" />
+            <span>保存后重启该版本</span>
+          </label>
+          <label v-if="kind === 'redis' && redisForm" class="foot-check">
+            <input v-model="restartRedis" type="checkbox" />
+            <span>保存后重启该版本</span>
+          </label>
+          <label v-if="kind === 'nginx'" class="foot-check">
+            <input v-model="restartNginx" type="checkbox" />
+            <span>保存后重启 Nginx</span>
+          </label>
           <button class="ghost" @click="emit('close')">取消</button>
           <button class="primary" :disabled="saveDisabled" @click="save">{{ saveLabel }}</button>
         </div>
@@ -1064,5 +1184,14 @@ onMounted(() => void load())
 .foot-actions {
   display: flex;
   gap: 8px;
+}
+
+.foot-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 </style>

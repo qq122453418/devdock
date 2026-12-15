@@ -2,21 +2,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { shell } from 'electron'
-import { getPgConfig, normalizePgConfig, setPgConfig } from '../store'
+import { PG_DEFAULTS, getPgConfig, normalizePgConfig, setPgConfig } from '../store'
 import { postgresDataDir } from '../paths'
 import { isInstalled } from './runtime-manager'
 import type { PgConfig, PgConfigState } from '../../shared/types'
 
 const BLOCK_BEGIN = '# >>> DevDock managed >>>'
 const BLOCK_END = '# <<< DevDock managed <<<'
-
-const DEFAULT_PG_CONFIG: PgConfig = {
-  maxConnections: 100,
-  sharedBuffers: '128MB',
-  workMem: '4MB',
-  maintenanceWorkMem: '64MB',
-  effectiveCacheSize: '4GB'
-}
 
 export function pgConfPath(version: string): string {
   return join(postgresDataDir(version), 'postgresql.conf')
@@ -80,7 +72,8 @@ export function pgConfigState(version: string): PgConfigState {
       installed: true,
       confPath: file,
       fromFile: false,
-      config: normalizePgConfig(getPgConfig(version) ?? DEFAULT_PG_CONFIG)
+      defaults: { ...PG_DEFAULTS },
+      config: normalizePgConfig(getPgConfig(version) ?? PG_DEFAULTS)
     }
   }
   const text = readFileSync(file, 'utf8')
@@ -89,7 +82,8 @@ export function pgConfigState(version: string): PgConfigState {
     installed: true,
     confPath: file,
     fromFile: true,
-    config: normalizePgConfig({ ...DEFAULT_PG_CONFIG, ...getPgConfig(version), ...parseConf(text) })
+    defaults: { ...PG_DEFAULTS },
+    config: normalizePgConfig({ ...PG_DEFAULTS, ...getPgConfig(version), ...parseConf(text) })
   }
 }
 
@@ -97,7 +91,7 @@ export function pgConfigState(version: string): PgConfigState {
 export function applyPgConfig(version: string): void {
   const file = pgConfPath(version)
   if (!existsSync(file)) return
-  const config = normalizePgConfig(getPgConfig(version) ?? DEFAULT_PG_CONFIG)
+  const config = normalizePgConfig(getPgConfig(version) ?? PG_DEFAULTS)
   writeFileSync(file, replaceBlock(readFileSync(file, 'utf8'), config), 'utf8')
 }
 

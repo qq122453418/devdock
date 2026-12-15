@@ -112,6 +112,8 @@ export interface PgConfigState {
   confPath: string
   /** 数据目录已初始化且存在 postgresql.conf */
   fromFile: boolean
+  /** 内置默认值，供面板「恢复默认值」使用 */
+  defaults: PgConfig
   config: PgConfig
 }
 
@@ -1110,6 +1112,8 @@ export interface DevDockApi {
   startAll(): Promise<StartAllResult>
   stop(kind: ServiceKind): Promise<AppState>
   restart(kind: ServiceKind): Promise<AppState>
+  /** 只重启正在运行的版本；未运行时返回 restarted=false */
+  restartVersion(kind: ServiceKind, version: string): Promise<{ restarted: boolean }>
   activate(kind: ServiceKind, version: string): Promise<AppState>
   /** 只切换默认版本，不启动 / 停止 / 重启任何服务 */
   setDefault(kind: ServiceKind, version: string): Promise<AppState>
@@ -1266,5 +1270,7 @@ export interface DevDockApi {
   onAiConfirmation(cb: (request: AiConfirmationRequest) => void): () => void
   aiRespondConfirmation(id: string, decision: AiConfirmationDecision): Promise<void>
   config(): Promise<AppConfig>
+  /** 内置默认值，供各参数面板「恢复默认值」使用 */
+  configDefaults(): Promise<AppConfig>
   saveConfig(config: AppConfig): Promise<AppConfig>
 }

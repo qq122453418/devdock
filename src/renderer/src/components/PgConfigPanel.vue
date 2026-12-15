@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import type { AppState, PgConfig, PgConfigState, ServiceKind } from '../../../shared/types'
+import RangeHint from './RangeHint.vue'
 
 const props = defineProps<{
   version: string
@@ -18,6 +19,7 @@ const state = ref<PgConfigState | null>(null)
 const form = ref<PgConfig | null>(null)
 const error = ref('')
 const busy = ref(false)
+const restart = ref(true)
 
 const basePort = ref(props.ports.postgresql ?? 0)
 const basePortBusy = ref(false)
@@ -78,13 +80,35 @@ async function save(): Promise<void> {
     const next = await window.api.pgSaveConfig(props.version, { ...form.value })
     state.value = next
     form.value = { ...next.config }
-    emit('toast', `PostgreSQL ${props.version} 配置已保存，重启该版本后生效`, 'ok')
+    if (restart.value) {
+      try {
+        const result = await window.api.restartVersion('postgresql', props.version)
+        emit(
+          'toast',
+          result.restarted
+            ? `PostgreSQL ${props.version} 配置已保存并已重启`
+            : `PostgreSQL ${props.version} 配置已保存（该版本未在运行，未重启）`,
+          'ok'
+        )
+      } catch (err) {
+        emit('toast', `PostgreSQL ${props.version} 配置已保存，重启失败：${humanize(err)}`, 'err')
+      }
+    } else {
+      emit('toast', `PostgreSQL ${props.version} 配置已保存，重启该版本后生效`, 'ok')
+    }
     emit('close')
   } catch (err) {
     error.value = humanize(err)
   } finally {
     busy.value = false
   }
+}
+
+/** 保存只填表单，不写盘 */
+function restoreDefaults(): void {
+  if (!state.value) return
+  form.value = { ...state.value.defaults }
+  emit('toast', '已填入 PostgreSQL 默认参数，保存后生效', 'ok')
 }
 
 async function openConf(): Promise<void> {
@@ -118,6 +142,7 @@ onMounted(() => void load())
           <label class="field">
             <span>max_connections</span>
             <input v-model.number="form.maxConnections" type="number" min="10" max="1000" />
+            <RangeHint :value="form.maxConnections" :min="10" :max="1000" />
           </label>
           <label class="field">
             <span>shared_buffers</span>
@@ -165,6 +190,11 @@ onMounted(() => void load())
         </p>
 
         <div class="actions">
+          <button v-if="state" class="ghost" @click="restoreDefaults">恢复默认值</button>
+          <label class="check">
+            <input v-model="restart" type="checkbox" />
+            <span>保存后重启该版本</span>
+          </label>
           <button class="ghost" @click="openConf">打开 postgresql.conf</button>
           <button :disabled="busy" @click="save">{{ busy ? '保存中…' : '保存' }}</button>
         </div>
@@ -264,5 +294,15 @@ h2 {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  margin-right: auto;
 }
 </style>

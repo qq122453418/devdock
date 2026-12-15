@@ -9,6 +9,7 @@ import type {
   GlobalCommandsState,
   PreferencesState
 } from '../../../shared/types'
+import RangeHint from './RangeHint.vue'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -30,6 +31,7 @@ const COMMAND_KINDS: GlobalCommandKind[] = ['php', 'mysql', 'composer']
 
 const tab = ref<Tab>('general')
 const config = ref<AppConfig | null>(null)
+const defaults = ref<AppConfig | null>(null)
 const pref = ref<PreferencesState | null>(null)
 const envState = ref<GlobalCommandsState | null>(null)
 const envBusy = ref<Partial<Record<GlobalCommandKind, boolean>>>({})
@@ -53,12 +55,14 @@ function applyTheme(theme: 'dark' | 'light'): void {
 async function load(): Promise<void> {
   error.value = ''
   try {
-    const [loadedConfig, loadedPref] = await Promise.all([
+    const [loadedConfig, loadedPref, loadedDefaults] = await Promise.all([
       window.api.config(),
-      window.api.preferences()
+      window.api.preferences(),
+      window.api.configDefaults()
     ])
     config.value = loadedConfig
     pref.value = loadedPref
+    defaults.value = loadedDefaults
     applyTheme(loadedPref.theme)
   } catch (err) {
     error.value = humanize(err)
@@ -236,6 +240,16 @@ async function save(): Promise<void> {
   }
 }
 
+/** 只填表单，保存后生效 */
+function restoreRuntimeDefaults(): void {
+  if (!defaults.value || !config.value) return
+  config.value = {
+    ...config.value,
+    runtime: JSON.parse(JSON.stringify(defaults.value.runtime)) as AppConfig['runtime']
+  }
+  emit('toast', '已填入默认运行参数，保存后生效', 'ok')
+}
+
 onMounted(() => void load())
 </script>
 
@@ -301,14 +315,17 @@ onMounted(() => void load())
               <label class="field">
                 <span>单次请求超时（秒）</span>
                 <input v-model.number="config.runtime.downloadTimeoutSec" type="number" min="5" max="3600" />
+                <RangeHint :value="config.runtime.downloadTimeoutSec" :min="5" :max="3600" unit="秒" />
               </label>
               <label class="field">
                 <span>最大尝试次数</span>
                 <input v-model.number="config.runtime.downloadMaxAttempts" type="number" min="1" max="10000" />
+                <RangeHint :value="config.runtime.downloadMaxAttempts" :min="1" :max="10000" unit="次" />
               </label>
               <label class="field">
                 <span>连续无进展上限（次）</span>
                 <input v-model.number="config.runtime.downloadMaxStalled" type="number" min="1" max="100" />
+                <RangeHint :value="config.runtime.downloadMaxStalled" :min="1" :max="100" unit="次" />
               </label>
             </div>
           </section>
@@ -319,18 +336,22 @@ onMounted(() => void load())
               <label class="field">
                 <span>查询超时（秒）</span>
                 <input v-model.number="config.runtime.queryTimeoutSec" type="number" min="5" max="3600" />
+                <RangeHint :value="config.runtime.queryTimeoutSec" :min="5" :max="3600" unit="秒" />
               </label>
               <label class="field">
                 <span>导入 / 导出超时（分钟）</span>
                 <input v-model.number="config.runtime.dumpTimeoutMin" type="number" min="1" max="1440" />
+                <RangeHint :value="config.runtime.dumpTimeoutMin" :min="1" :max="1440" unit="分钟" />
               </label>
               <label class="field">
                 <span>结果最大行数</span>
                 <input v-model.number="config.runtime.maxRows" type="number" min="10" max="10000" />
+                <RangeHint :value="config.runtime.maxRows" :min="10" :max="10000" unit="行" />
               </label>
               <label class="field">
                 <span>表数据预览行数</span>
                 <input v-model.number="config.runtime.tablePreviewRows" type="number" min="1" max="1000" />
+                <RangeHint :value="config.runtime.tablePreviewRows" :min="1" :max="1000" unit="行" />
               </label>
             </div>
           </section>
@@ -341,22 +362,27 @@ onMounted(() => void load())
               <label class="field">
                 <span>Nginx 就绪等待（秒）</span>
                 <input v-model.number="config.runtime.readyTimeoutSec.nginx" type="number" min="5" max="600" />
+                <RangeHint :value="config.runtime.readyTimeoutSec.nginx" :min="5" :max="600" unit="秒" />
               </label>
               <label class="field">
                 <span>PHP 就绪等待（秒）</span>
                 <input v-model.number="config.runtime.readyTimeoutSec.php" type="number" min="5" max="600" />
+                <RangeHint :value="config.runtime.readyTimeoutSec.php" :min="5" :max="600" unit="秒" />
               </label>
               <label class="field">
                 <span>MySQL 就绪等待（秒）</span>
                 <input v-model.number="config.runtime.readyTimeoutSec.mysql" type="number" min="5" max="1800" />
+                <RangeHint :value="config.runtime.readyTimeoutSec.mysql" :min="5" :max="1800" unit="秒" />
               </label>
               <label class="field">
                 <span>Redis 就绪等待（秒）</span>
                 <input v-model.number="config.runtime.readyTimeoutSec.redis" type="number" min="5" max="600" />
+                <RangeHint :value="config.runtime.readyTimeoutSec.redis" :min="5" :max="600" unit="秒" />
               </label>
               <label class="field">
                 <span>MongoDB 就绪等待（秒）</span>
                 <input v-model.number="config.runtime.readyTimeoutSec.mongodb" type="number" min="5" max="600" />
+                <RangeHint :value="config.runtime.readyTimeoutSec.mongodb" :min="5" :max="600" unit="秒" />
               </label>
               <label class="field">
                 <span>PostgreSQL 就绪等待（秒）</span>
@@ -366,14 +392,17 @@ onMounted(() => void load())
                   min="5"
                   max="600"
                 />
+                <RangeHint :value="config.runtime.readyTimeoutSec.postgresql" :min="5" :max="600" unit="秒" />
               </label>
               <label class="field">
                 <span>停止时等待端口释放（秒）</span>
                 <input v-model.number="config.runtime.stopWaitSec" type="number" min="1" max="120" />
+                <RangeHint :value="config.runtime.stopWaitSec" :min="1" :max="120" unit="秒" />
               </label>
               <label class="field">
                 <span>自签证书有效期（天）</span>
                 <input v-model.number="config.runtime.certDays" type="number" min="1" max="3650" />
+                <RangeHint :value="config.runtime.certDays" :min="1" :max="3650" unit="天" />
               </label>
             </div>
           </section>
@@ -511,10 +540,12 @@ onMounted(() => void load())
               <label class="field">
                 <span>读取行数</span>
                 <input v-model.number="config.runtime.logLines" type="number" min="50" max="5000" />
+                <RangeHint :value="config.runtime.logLines" :min="50" :max="5000" unit="行" />
               </label>
               <label class="field">
                 <span>日志自动刷新间隔（毫秒）</span>
                 <input v-model.number="config.runtime.logRefreshMs" type="number" min="500" max="60000" step="500" />
+                <RangeHint :value="config.runtime.logRefreshMs" :min="500" :max="60000" unit="毫秒" />
               </label>
             </div>
           </section>
@@ -523,6 +554,7 @@ onMounted(() => void load())
             <label class="field">
               <span>服务状态轮询间隔（毫秒）</span>
               <input v-model.number="config.runtime.statusPollMs" type="number" min="500" max="60000" step="500" />
+              <RangeHint :value="config.runtime.statusPollMs" :min="500" :max="60000" unit="毫秒" />
             </label>
             <p class="hint">界面参数保存后立即生效；窗口尺寸拖动后自动记忆。</p>
           </section>
@@ -534,6 +566,9 @@ onMounted(() => void load())
           {{ tab === 'env' ? '全局命令开关即时生效，无需保存' : '数值超出范围时会自动夹到合法区间' }}
         </span>
         <div class="foot-actions">
+          <button v-if="tab === 'runtime' && defaults" class="ghost" @click="restoreRuntimeDefaults">
+            恢复默认值
+          </button>
           <button class="ghost" @click="emit('close')">{{ tab === 'env' ? '关闭' : '取消' }}</button>
           <button v-if="tab !== 'env'" class="primary" :disabled="!config || busy" @click="save">
             保存运行参数

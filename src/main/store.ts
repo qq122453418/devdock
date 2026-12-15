@@ -859,7 +859,8 @@ export function clearPostgresPorts(): void {
   setPostgresPorts({})
 }
 
-const DEFAULT_PG_CONFIG: PgConfig = {
+/** PostgreSQL 参数的默认值：不在 AppConfig 内，经 PgConfigState.defaults 下发给界面 */
+export const PG_DEFAULTS: PgConfig = {
   maxConnections: 100,
   sharedBuffers: '128MB',
   workMem: '4MB',
@@ -878,11 +879,11 @@ export function normalizePgConfig(raw: unknown): PgConfig {
   const max = Number(value.maxConnections)
   return {
     maxConnections:
-      Number.isInteger(max) && max >= 10 && max <= 1000 ? max : DEFAULT_PG_CONFIG.maxConnections,
-    sharedBuffers: pickPgMemory(value.sharedBuffers, DEFAULT_PG_CONFIG.sharedBuffers),
-    workMem: pickPgMemory(value.workMem, DEFAULT_PG_CONFIG.workMem),
-    maintenanceWorkMem: pickPgMemory(value.maintenanceWorkMem, DEFAULT_PG_CONFIG.maintenanceWorkMem),
-    effectiveCacheSize: pickPgMemory(value.effectiveCacheSize, DEFAULT_PG_CONFIG.effectiveCacheSize)
+      Number.isInteger(max) && max >= 10 && max <= 1000 ? max : PG_DEFAULTS.maxConnections,
+    sharedBuffers: pickPgMemory(value.sharedBuffers, PG_DEFAULTS.sharedBuffers),
+    workMem: pickPgMemory(value.workMem, PG_DEFAULTS.workMem),
+    maintenanceWorkMem: pickPgMemory(value.maintenanceWorkMem, PG_DEFAULTS.maintenanceWorkMem),
+    effectiveCacheSize: pickPgMemory(value.effectiveCacheSize, PG_DEFAULTS.effectiveCacheSize)
   }
 }
 
@@ -996,6 +997,11 @@ export function setPreferences(patch: Partial<AppPreferences>): AppPreferences {
 /** 读取生效配置（已归一化） */
 export function getConfig(): AppConfig {
   return getSettings().config
+}
+
+/** 内置默认值（深拷贝）；界面「恢复默认值」与范围提示以它为准 */
+export function getConfigDefaults(): AppConfig {
+  return JSON.parse(JSON.stringify(DEFAULT_CONFIG)) as AppConfig
 }
 
 /** 保存配置：归一化后落盘，返回实际生效值 */

@@ -445,6 +445,11 @@ export function registerIpc(): void {
     return invoke('service.restart', { kind })
   })
 
+  ipcMain.handle('service:restart-version', async (_event, kind: unknown, version: unknown) => {
+    if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
+    return invoke('service.restartVersion', { kind, version })
+  })
+
   ipcMain.handle('version:activate', async (_event, kind: unknown, version: unknown) => {
     if (!isKind(kind) || typeof version !== 'string') throw new Error('参数错误')
     return invoke('version.activate', { kind, version })
@@ -1081,6 +1086,8 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle('app:config', () => invoke('config.get'))
+
+  ipcMain.handle('config:defaults', () => invoke('config.defaults'))
 
   ipcMain.handle('app:save-config', async (_event, value: unknown) => {
     if (!value || typeof value !== 'object') throw new Error('参数错误')

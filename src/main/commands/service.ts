@@ -148,6 +148,35 @@ export const serviceCommands: CommandDefinition<any, any>[] = [
     }
   },
   {
+    name: 'service.restartVersion',
+    summary: '重启指定版本；该版本未运行时不启动，返回 restarted=false',
+    scopes: ['service:write'],
+    risk: 'write',
+    inputSchema: {
+      type: 'object',
+      properties: { kind: KIND_PROPERTY, version: { type: 'string' } },
+      required: ['kind', 'version']
+    },
+    handler: async (input: VersionInput, ctx) => {
+      if (input.kind === 'nginx') throw notFound('Nginx 只有一个实例，请使用 service.restart')
+      const running = manager.isVersionRunning(input.kind, input.version)
+      if (ctx.dryRun) {
+        return {
+          dryRun: true,
+          action: 'service.restartVersion',
+          kind: input.kind,
+          version: input.version,
+          restarted: running
+        }
+      }
+      if (!running) return { restarted: false }
+      await manager.stopVersion(input.kind, input.version)
+      await manager.startVersion(input.kind, input.version)
+      rememberRunning()
+      return { restarted: true }
+    }
+  },
+  {
     name: 'service.startAll',
     summary: '依次启动全部已安装服务，返回失败原因',
     scopes: ['service:write'],

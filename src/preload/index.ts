@@ -57,6 +57,8 @@ const api: DevDockApi = {
   startAll: () => ipcRenderer.invoke('service:start-all'),
   stop: (kind: ServiceKind) => ipcRenderer.invoke('service:stop', kind),
   restart: (kind: ServiceKind) => ipcRenderer.invoke('service:restart', kind),
+  restartVersion: (kind: ServiceKind, version: string): Promise<{ restarted: boolean }> =>
+    ipcRenderer.invoke('service:restart-version', kind, version),
   activate: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:activate', kind, version),
   setDefault: (kind: ServiceKind, version: string) =>
     ipcRenderer.invoke('version:set-default', kind, version),
@@ -279,6 +281,7 @@ const api: DevDockApi = {
   aiRespondConfirmation: (id: string, decision: AiConfirmationDecision) =>
     ipcRenderer.invoke('ai:respond-confirmation', id, decision),
   config: () => ipcRenderer.invoke('app:config'),
+  configDefaults: () => ipcRenderer.invoke('config:defaults'),
   saveConfig: (config: AppConfig) => ipcRenderer.invoke('app:save-config', config)
 }
 
