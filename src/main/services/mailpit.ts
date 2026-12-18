@@ -15,6 +15,7 @@ import AdmZip from 'adm-zip'
 import { homeDir, logsDir, tmpDir } from '../paths'
 import { getSettings } from '../store'
 import { findPortOwner } from './port-owner'
+import { downloadAny, githubUrls } from './github-mirror'
 import type { MailpitState } from '../../shared/types'
 
 export const mailpitDir = join(homeDir, 'bin', 'mailpit')
@@ -54,7 +55,8 @@ function probe(port: number, timeout = 500): Promise<boolean> {
 async function resolveLatestTag(): Promise<string> {
   try {
     const response = await fetch('https://github.com/axllent/mailpit/releases/latest', {
-      redirect: 'manual'
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000)
     })
     const location = response.headers.get('location') || ''
     const match = location.match(/\/tag\/(v[\d.]+)$/)
@@ -88,10 +90,7 @@ export async function installMailpit(): Promise<MailpitState> {
   const zip = join(tmpDir, `mailpit-${Date.now()}.zip`)
   mkdirSync(tmpDir, { recursive: true })
   try {
-    const response = await fetch(url, { redirect: 'follow' })
-    if (!response.ok) throw new Error(`下载 Mailpit 失败：HTTP ${response.status}`)
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (buffer.length < 1024 * 1024) throw new Error(`下载的 Mailpit 包过小（${buffer.length} 字节）`)
+    const buffer = await downloadAny(githubUrls(url), { minBytes: 1024 * 1024 })
     writeFileSync(zip, buffer)
     new AdmZip(zip).extractAllTo(mailpitDir, true)
     const exe = findExe(mailpitDir)

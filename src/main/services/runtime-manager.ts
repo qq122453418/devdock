@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, extname } from 'node:path'
 import AdmZip from 'adm-zip'
 import { runtimeDir, tmpDir, initDirs } from '../paths'
+import { githubUrls } from './github-mirror'
 import { getCatalogCache, getSettings, setActive, setCatalogCache } from '../store'
 import type { CatalogItem, ServiceKind } from '../../shared/types'
 
@@ -93,7 +94,10 @@ function derivedUrls(kind: ServiceKind, version: string): string[] {
 /** 下载候选地址，按顺序尝试；已知版本第一个为官方源，其他版本按命名规律推导 */
 export function downloadUrls(kind: ServiceKind, version: string): string[] {
   const known = DOWNLOAD_URLS[kind]?.[version]
-  return [...(known ? [known] : derivedUrls(kind, version)), ...(MIRRORS[kind]?.[version] ?? [])]
+  const urls = [...(known ? [known] : derivedUrls(kind, version)), ...(MIRRORS[kind]?.[version] ?? [])]
+  // GitHub Releases 直连在国内常失败，官方地址之后追加镜像，由下载器在无进展时切换
+  const mirrored = urls.filter((url) => url.includes('//github.com/')).flatMap((url) => githubUrls(url).slice(1))
+  return [...urls, ...mirrored]
 }
 
 export function versionDir(kind: ServiceKind, version: string): string {

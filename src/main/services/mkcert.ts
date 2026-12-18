@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } fr
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { configDir, dataDir, homeDir, tmpDir } from '../paths'
+import { downloadAny, githubUrls } from './github-mirror'
 import type { CertState } from '../../shared/types'
 
 /** mkcert 可执行文件固定在 bin/mkcert 下，与 PHP / MySQL / Composer 的全局入口放在一起 */
@@ -57,10 +58,7 @@ export async function installMkcert(): Promise<CertState> {
   mkdirSync(mkcertDir, { recursive: true })
   const tmp = join(mkcertDir, 'mkcert.exe.tmp')
   try {
-    const response = await fetch(DOWNLOAD_URL, { redirect: 'follow' })
-    if (!response.ok) throw new Error(`下载 mkcert 失败：HTTP ${response.status}`)
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (buffer.length < MIN_EXE_BYTES) throw new Error(`下载的 mkcert 文件过小（${buffer.length} 字节）`)
+    const buffer = await downloadAny(githubUrls(DOWNLOAD_URL), { minBytes: MIN_EXE_BYTES })
     if (buffer[0] !== 0x4d || buffer[1] !== 0x5a) throw new Error('下载内容不是 Windows 可执行文件')
     writeFileSync(tmp, buffer)
     const size = statSync(tmp).size
