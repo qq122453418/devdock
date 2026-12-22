@@ -15,7 +15,7 @@ concurrency:
 jobs:
   mirror:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,3 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           git push --force origin 'refs/tags/*:refs/tags/*'
+
+      - name: Mirror releases from Gitee
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: node .github/scripts/mirror-releases.mjs
