@@ -22,16 +22,20 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN }}
 
-      # 只同步 main：dev 与 private-archive 不出现在镜像仓库
-      - name: Fetch main from Gitee
+      # 同步 main 与 dev；private-archive 不进镜像，GitHub 上其它分支会被清理
+      - name: Fetch branches from Gitee
         run: |
           set -euo pipefail
-          git fetch --force --prune --tags https://gitee.com/coder_home/devdock.git '+refs/heads/main:refs/remotes/gitee/main'
+          git fetch --force --prune --tags https://gitee.com/coder_home/devdock.git \
+            '+refs/heads/main:refs/remotes/gitee/main' \
+            '+refs/heads/dev:refs/remotes/gitee/dev'
 
-      - name: Push main to GitHub
+      - name: Push branches to GitHub
         run: |
           set -euo pipefail
-          git push --force origin 'refs/remotes/gitee/main:refs/heads/main'
+          git push --prune --force origin \
+            'refs/remotes/gitee/main:refs/heads/main' \
+            'refs/remotes/gitee/dev:refs/heads/dev'
 
       - name: Push tags to GitHub
         run: |
