@@ -22,7 +22,6 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN }}
 
-      # 同步 main 与 dev；private-archive 不进镜像，GitHub 上其它分支会被清理
       - name: Fetch branches from Gitee
         run: |
           set -euo pipefail
