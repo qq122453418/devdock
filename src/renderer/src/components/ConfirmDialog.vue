@@ -35,7 +35,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .confirm-mask {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  /* 高于所有业务面板（最高 90），低于 toast（1150） */
+  z-index: 200;
   display: grid;
   place-items: center;
   background: rgba(6, 8, 12, 0.66);

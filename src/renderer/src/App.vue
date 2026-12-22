@@ -992,9 +992,9 @@ button.tiny {
   background: rgba(6, 8, 12, 0.66);
 }
 
-/* 授权弹窗要盖住设置 / AI 接入等面板 */
+/* 确认框要盖住所有面板与弹窗：面板最高 90（API 面板），toast 1150 仍在最上 */
 .confirm-mask {
-  z-index: 55;
+  z-index: 200;
 }
 
 .about {
