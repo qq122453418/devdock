@@ -1,0 +1,39 @@
+name: mirror-from-gitee
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-from-gitee
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      # 只同步 main：dev 与 private-archive 不出现在镜像仓库
+      - name: Fetch main from Gitee
+        run: |
+          set -euo pipefail
+          git fetch --force --prune --tags https://gitee.com/coder_home/devdock.git '+refs/heads/main:refs/remotes/gitee/main'
+
+      - name: Push main to GitHub
+        run: |
+          set -euo pipefail
+          git push --force origin 'refs/remotes/gitee/main:refs/heads/main'
+
+      - name: Push tags to GitHub
+        run: |
+          set -euo pipefail
+          git push --force origin 'refs/tags/*:refs/tags/*'
