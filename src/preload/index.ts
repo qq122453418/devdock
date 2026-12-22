@@ -81,6 +81,7 @@ const api: DevDockApi = {
   mailpitSetPorts: (smtpPort: number, uiPort: number) =>
     ipcRenderer.invoke('mailpit:set-ports', smtpPort, uiPort),
   mailpitCancelInstall: () => ipcRenderer.invoke('mailpit:install-cancel'),
+  mailpitUninstall: () => ipcRenderer.invoke('mailpit:uninstall'),
   onMailpitDownload: (cb: (progress: MailpitDownloadProgress) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, progress: MailpitDownloadProgress): void => cb(progress)
     ipcRenderer.on('mailpit:download-progress', handler)

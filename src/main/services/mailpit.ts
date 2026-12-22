@@ -311,6 +311,22 @@ export async function stopMailpit(): Promise<MailpitState> {
   return mailpitState()
 }
 
+/** 卸载 Mailpit：先停进程再删 bin/mailpit；SMTP / Web 端口等设置保留 */
+export async function uninstallMailpit(): Promise<MailpitState> {
+  await stopMailpit()
+  for (let index = 0; index < 5; index++) {
+    try {
+      rmSync(mailpitDir, { recursive: true, force: true })
+      break
+    } catch (error) {
+      // 进程刚被 taskkill，文件可能还被占用，稍等重试
+      if (index === 4) throw error
+      await sleep(300)
+    }
+  }
+  return mailpitState()
+}
+
 /** 应用退出时回收 Mailpit 子进程 */
 export function stopMailpitSync(): void {
   if (!running) return

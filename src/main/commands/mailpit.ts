@@ -1,4 +1,4 @@
-import { installMailpit, mailpitState, startMailpit, stopMailpit } from '../services/mailpit'
+import { installMailpit, mailpitState, startMailpit, stopMailpit, uninstallMailpit } from '../services/mailpit'
 import { setMailpitPorts } from '../store'
 import type { CommandDefinition } from './types'
 
@@ -20,6 +20,15 @@ export const mailpitCommands: CommandDefinition<any, any>[] = [
     risk: 'write',
     inputSchema: EMPTY_SCHEMA,
     handler: () => installMailpit()
+  },
+  {
+    name: 'mailpit.uninstall',
+    summary: '卸载 Mailpit：停止进程并删除 bin/mailpit；SMTP / Web 端口设置保留',
+    scopes: ['env:write'],
+    risk: 'destructive',
+    confirmTarget: () => 'Mailpit',
+    inputSchema: EMPTY_SCHEMA,
+    handler: () => uninstallMailpit()
   },
   {
     name: 'mailpit.start',

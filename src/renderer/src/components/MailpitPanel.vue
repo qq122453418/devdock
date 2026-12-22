@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { MailpitDownloadProgress, MailpitState } from '../../../shared/types'
+import { askConfirm } from './confirm'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -79,6 +80,16 @@ function install(): void {
       busy.value = false
       progress.value = null
     })
+}
+
+async function uninstall(): Promise<void> {
+  const ok = await askConfirm('卸载 Mailpit 会停止进程并删除 bin/mailpit 下的可执行文件，SMTP / Web 端口设置保留。', {
+    title: '卸载 Mailpit',
+    okText: '卸载',
+    danger: true
+  })
+  if (!ok) return
+  await run(() => window.api.mailpitUninstall(), 'Mailpit 已卸载')
 }
 
 function cancelInstall(): void {
@@ -172,6 +183,7 @@ onUnmounted(() => {
             {{ busy ? '处理中…' : '启动' }}
           </button>
           <button v-else class="danger" :disabled="busy" @click="stop">停止</button>
+          <button class="ghost" :disabled="busy" @click="uninstall">卸载</button>
         </template>
       </div>
 

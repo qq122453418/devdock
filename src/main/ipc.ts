@@ -530,6 +530,7 @@ export function registerIpc(): void {
   ipcMain.handle('mailpit:state', () => invoke('mailpit.state'))
   ipcMain.handle('mailpit:install', () => invoke('mailpit.install'))
   ipcMain.handle('mailpit:install-cancel', () => cancelMailpitInstall())
+  ipcMain.handle('mailpit:uninstall', () => invoke('mailpit.uninstall'))
   ipcMain.handle('mailpit:start', () => invoke('mailpit.start'))
   ipcMain.handle('mailpit:stop', () => invoke('mailpit.stop'))
   ipcMain.handle(

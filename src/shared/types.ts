@@ -1151,6 +1151,7 @@ export interface DevDockApi {
   mailpitStop(): Promise<MailpitState>
   mailpitSetPorts(smtpPort: number, uiPort: number): Promise<MailpitState>
   mailpitCancelInstall(): Promise<void>
+  mailpitUninstall(): Promise<MailpitState>
   onMailpitDownload(cb: (p: MailpitDownloadProgress) => void): () => void
   phpExtensions(version: string): Promise<PhpExtensionsState>
   phpInstallExtension(version: string, ext: string): Promise<PhpExtensionsState>
