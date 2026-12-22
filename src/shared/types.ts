@@ -148,6 +148,17 @@ export interface DownloadProgress {
   error?: string
 }
 
+/** Mailpit 安装包的下载进度；独立于运行时下载，走单独通道广播 */
+export interface MailpitDownloadProgress {
+  received: number
+  total: number
+  percent: number
+  /** 实时速度，字节/秒 */
+  speed: number
+  done: boolean
+  error?: string
+}
+
 export type OpenTarget = 'home' | 'runtime' | 'www' | 'logs' | 'config' | 'nginx-custom'
 
 export interface AppInfo {
@@ -1139,6 +1150,8 @@ export interface DevDockApi {
   mailpitStart(): Promise<MailpitState>
   mailpitStop(): Promise<MailpitState>
   mailpitSetPorts(smtpPort: number, uiPort: number): Promise<MailpitState>
+  mailpitCancelInstall(): Promise<void>
+  onMailpitDownload(cb: (p: MailpitDownloadProgress) => void): () => void
   phpExtensions(version: string): Promise<PhpExtensionsState>
   phpInstallExtension(version: string, ext: string): Promise<PhpExtensionsState>
   phpRemoveExtension(version: string, ext: string): Promise<PhpExtensionsState>

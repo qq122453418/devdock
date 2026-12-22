@@ -6,17 +6,18 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  rmSync,
-  writeFileSync
+  rmSync
 } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import net from 'node:net'
 import AdmZip from 'adm-zip'
 import { homeDir, logsDir, tmpDir } from '../paths'
 import { getSettings } from '../store'
 import { findPortOwner } from './port-owner'
-import { downloadAny, githubUrls } from './github-mirror'
-import type { MailpitState } from '../../shared/types'
+import { githubUrls } from './github-mirror'
+import type { MailpitDownloadProgress, MailpitState } from '../../shared/types'
 
 export const mailpitDir = join(homeDir, 'bin', 'mailpit')
 export const mailpitExe = join(mailpitDir, 'mailpit.exe')
@@ -82,16 +83,113 @@ export function mailpitInstalled(): boolean {
   return existsSync(mailpitExe)
 }
 
+/** 等不到响应头的上限：GitHub 官方源在国内常挂住，到点就换下一个源 */
+const FIRST_BYTE_MS = 8000
+/** 传输中超过该时长没有新数据即判定该源卡死 */
+const STALL_MS = 15000
+const MIN_ZIP_BYTES = 1024 * 1024
+
+let installing: AbortController | null = null
+let reporter: ((progress: MailpitDownloadProgress) => void) | null = null
+
+/** IPC 层注册进度广播；CLI / MCP 调用时没有监听者，进度直接丢弃 */
+export function setMailpitProgressReporter(listener: ((progress: MailpitDownloadProgress) => void) | null): void {
+  reporter = listener
+}
+
+/** 取消正在进行的安装下载；已取消的请求不会留下半成品 zip */
+export function cancelMailpitInstall(): void {
+  installing?.abort(new Error('已取消下载'))
+}
+
+function emit(progress: MailpitDownloadProgress): void {
+  reporter?.(progress)
+}
+
+/** 流式下载单个源：边写盘边汇报进度，返回时 zip 已完整落盘 */
+async function downloadOnce(url: string, zip: string, signal: AbortSignal): Promise<void> {
+  const attempt = new AbortController()
+  const cancel = (): void => attempt.abort(new Error('已取消下载'))
+  signal.addEventListener('abort', cancel, { once: true })
+  let timer = setTimeout(() => attempt.abort(new Error('连接超时')), FIRST_BYTE_MS)
+  try {
+    const response = await fetch(url, { redirect: 'follow', signal: attempt.signal })
+    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
+    const total = Number(response.headers.get('content-length') || 0)
+    const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+    const handle = await open(zip, 'w')
+    let received = 0
+    let lastAt = Date.now()
+    let lastBytes = 0
+    let lastReportAt = 0
+    const report = (done: boolean): void => {
+      const now = Date.now()
+      if (!done && now - lastReportAt < 200) return
+      const elapsed = (now - lastAt) / 1000
+      const speed = elapsed > 0.2 ? Math.round((received - lastBytes) / elapsed) : 0
+      const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0
+      lastAt = now
+      lastBytes = received
+      lastReportAt = now
+      emit({ received, total, percent, speed, done })
+    }
+    report(false)
+    try {
+      clearTimeout(timer)
+      timer = setTimeout(() => attempt.abort(new Error('传输中断')), STALL_MS)
+      for await (const chunk of body) {
+        const buffer = Buffer.from(chunk as Buffer)
+        let offset = 0
+        while (offset < buffer.length) {
+          const { bytesWritten } = await handle.write(buffer, offset, buffer.length - offset)
+          if (bytesWritten <= 0) throw new Error('写入临时文件失败')
+          offset += bytesWritten
+        }
+        received += buffer.length
+        clearTimeout(timer)
+        timer = setTimeout(() => attempt.abort(new Error('传输中断')), STALL_MS)
+        report(false)
+      }
+    } finally {
+      await handle.close()
+    }
+    if (received < MIN_ZIP_BYTES) throw new Error(`包过小（${received} 字节）`)
+    report(true)
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
 export async function installMailpit(): Promise<MailpitState> {
   if (mailpitInstalled()) return mailpitState()
   mkdirSync(mailpitDir, { recursive: true })
-  const tag = await resolveLatestTag()
-  const url = `https://github.com/axllent/mailpit/releases/download/${tag}/mailpit-windows-amd64.zip`
-  const zip = join(tmpDir, `mailpit-${Date.now()}.zip`)
   mkdirSync(tmpDir, { recursive: true })
+  const zip = join(tmpDir, `mailpit-${Date.now()}.zip`)
+  const controller = new AbortController()
+  installing = controller
+  const failures: string[] = []
   try {
-    const buffer = await downloadAny(githubUrls(url), { minBytes: 1024 * 1024 })
-    writeFileSync(zip, buffer)
+    emit({ received: 0, total: 0, percent: 0, speed: 0, done: false })
+    const tag = await resolveLatestTag()
+    if (controller.signal.aborted) throw new Error('已取消下载')
+    const url = `https://github.com/axllent/mailpit/releases/download/${tag}/mailpit-windows-amd64.zip`
+    const candidates = githubUrls(url)
+    for (const candidate of candidates) {
+      if (controller.signal.aborted) break
+      try {
+        await downloadOnce(candidate, zip, controller.signal)
+        break
+      } catch (error) {
+        rmSync(zip, { force: true })
+        if (controller.signal.aborted) break
+        failures.push(`${new URL(candidate).host}：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    if (controller.signal.aborted) throw new Error('已取消下载')
+    if (failures.length === candidates.length) {
+      throw new Error(`下载失败，已尝试 ${failures.length} 个源 —— ${failures.join('；')}`)
+    }
     new AdmZip(zip).extractAllTo(mailpitDir, true)
     const exe = findExe(mailpitDir)
     if (!exe) throw new Error('解压后未找到 mailpit.exe')
@@ -99,7 +197,18 @@ export async function installMailpit(): Promise<MailpitState> {
       // 兼容压缩包内多一层目录：把找到的 exe 复制到固定位置
       copyFileSync(exe, mailpitExe)
     }
+  } catch (error) {
+    emit({
+      received: 0,
+      total: 0,
+      percent: 0,
+      speed: 0,
+      done: true,
+      error: error instanceof Error ? error.message : String(error)
+    })
+    throw error
   } finally {
+    installing = null
     rmSync(zip, { force: true })
   }
   return mailpitState()

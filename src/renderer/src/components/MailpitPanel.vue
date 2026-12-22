@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import type { MailpitState } from '../../../shared/types'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { MailpitDownloadProgress, MailpitState } from '../../../shared/types'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -10,8 +10,11 @@ const emit = defineEmits<{
 const state = ref<MailpitState | null>(null)
 const busy = ref(false)
 const error = ref('')
+const progress = ref<MailpitDownloadProgress | null>(null)
 const smtpText = ref('1025')
 const uiText = ref('8025')
+
+let offProgress: (() => void) | null = null
 
 const statusLabel = computed(() => {
   if (!state.value?.installed) return '未安装'
@@ -55,8 +58,46 @@ async function run(task: () => Promise<MailpitState>, message: string): Promise<
 }
 
 function install(): void {
-  void run(() => window.api.mailpitInstall(), 'Mailpit 已安装')
+  error.value = ''
+  busy.value = true
+  progress.value = null
+  void window.api
+    .mailpitInstall()
+    .then((next) => {
+      apply(next)
+      emit('toast', 'Mailpit 已安装', 'ok')
+    })
+    .catch(async (err) => {
+      const message = humanize(err)
+      if (!message.includes('已取消')) {
+        error.value = message
+        emit('toast', message, 'err')
+      }
+      await load()
+    })
+    .finally(() => {
+      busy.value = false
+      progress.value = null
+    })
 }
+
+function cancelInstall(): void {
+  void window.api.mailpitCancelInstall()
+}
+
+function sizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+const progressText = computed(() => {
+  const current = progress.value
+  if (!current) return ''
+  const parts = [`${current.percent}%`, sizeText(current.received)]
+  if (current.total > 0) parts.push(`/ ${sizeText(current.total)}`)
+  if (current.speed > 0) parts.push(`· ${(current.speed / 1024 / 1024).toFixed(1)} MB/s`)
+  return parts.join(' ')
+})
 
 function start(): void {
   void run(() => window.api.mailpitStart(), 'Mailpit 已启动')
@@ -76,7 +117,17 @@ function openWeb(): void {
   if (state.value) void window.api.openUrl(state.value.url)
 }
 
-onMounted(() => void load())
+onMounted(() => {
+  offProgress = window.api.onMailpitDownload((next) => {
+    progress.value = next
+  })
+  void load()
+})
+
+onUnmounted(() => {
+  offProgress?.()
+  offProgress = null
+})
 </script>
 
 <template>
@@ -124,10 +175,17 @@ onMounted(() => void load())
         </template>
       </div>
 
+      <div v-if="progress && !progress.done" class="download">
+        <div class="bar"><span :style="{ width: progress.percent + '%' }" /></div>
+        <span class="muted">{{ progressText }}</span>
+        <button class="ghost tiny" @click="cancelInstall">取消</button>
+      </div>
+
       <div class="hint">
         <p>PHP 项目把邮件服务器指向 <code>127.0.0.1:{{ state?.smtpPort ?? 1025 }}</code> 即可，无需认证与加密。</p>
         <p>Laravel：<code>MAIL_HOST=127.0.0.1</code>、<code>MAIL_PORT={{ state?.smtpPort ?? 1025 }}</code>；ThinkPHP 在邮件配置里填同样的地址。</p>
         <p>邮件只在内存中保留，Mailpit 退出后清空；日志见 <code>logs/mailpit.log</code>。</p>
+        <p>下载太慢可以取消，手动下载 <code>mailpit-windows-amd64.zip</code> 解压后把 <code>mailpit.exe</code> 放到 <code>%APPDATA%\DevDock\bin\mailpit</code> 即可。</p>
       </div>
     </div>
   </div>
@@ -232,6 +290,29 @@ h2 {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+
+.download {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 11.5px;
+}
+
+.bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
 }
 
 .hint {

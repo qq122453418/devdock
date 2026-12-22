@@ -28,6 +28,7 @@ import type {
   MockHit,
   MockStartInput,
   MockStatus,
+  MailpitDownloadProgress,
   MysqlConfig,
   NodeDownloadProgress,
   OpenTarget,
@@ -79,6 +80,12 @@ const api: DevDockApi = {
   mailpitStop: () => ipcRenderer.invoke('mailpit:stop'),
   mailpitSetPorts: (smtpPort: number, uiPort: number) =>
     ipcRenderer.invoke('mailpit:set-ports', smtpPort, uiPort),
+  mailpitCancelInstall: () => ipcRenderer.invoke('mailpit:install-cancel'),
+  onMailpitDownload: (cb: (progress: MailpitDownloadProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: MailpitDownloadProgress): void => cb(progress)
+    ipcRenderer.on('mailpit:download-progress', handler)
+    return () => ipcRenderer.removeListener('mailpit:download-progress', handler)
+  },
   importZip: (kind: ServiceKind) => ipcRenderer.invoke('version:import', kind),
   download: (kind: ServiceKind, version: string) => ipcRenderer.invoke('version:download', kind, version),
   refreshCatalog: (kind: ServiceKind) => ipcRenderer.invoke('catalog:refresh', kind),

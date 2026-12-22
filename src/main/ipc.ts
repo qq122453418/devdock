@@ -24,6 +24,7 @@ import {
 } from './services/redis-config'
 import { cancelDownload } from './services/downloader'
 import { cancelNodeDownload, nodeState, openNodeDir } from './services/node-manager'
+import { cancelMailpitInstall, setMailpitProgressReporter } from './services/mailpit'
 import { cancelJobsByCommand, cancelJobsByMeta, onJobProgress, waitJob, type JobRecord } from './services/jobs'
 import { refreshCatalog } from './services/version-source'
 import { configDir, homeDir, logsDir, runtimeDir, wwwDir } from './paths'
@@ -90,6 +91,7 @@ import type {
   MockStartInput,
   MockStatus,
   NodeDownloadProgress,
+  MailpitDownloadProgress,
   ServiceKind,
   SiteInput,
   SiteTaskInput,
@@ -252,6 +254,12 @@ function broadcastNodeProgress(progress: NodeDownloadProgress): void {
   }
 }
 
+function broadcastMailpitProgress(progress: MailpitDownloadProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send('mailpit:download-progress', progress)
+  }
+}
+
 const flashingWindows = new WeakSet<BrowserWindow>()
 const activeNotifications = new Set<Notification>()
 
@@ -314,6 +322,7 @@ function aiState(): AiState {
 const AI_PRESETS: AiPreset[] = ['readonly', 'standard', 'trusted']
 
 export function registerIpc(): void {
+  setMailpitProgressReporter(broadcastMailpitProgress)
   setConfirmationNotifier((request) => {
     const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed())
     const primary = windows[0]
@@ -520,6 +529,7 @@ export function registerIpc(): void {
 
   ipcMain.handle('mailpit:state', () => invoke('mailpit.state'))
   ipcMain.handle('mailpit:install', () => invoke('mailpit.install'))
+  ipcMain.handle('mailpit:install-cancel', () => cancelMailpitInstall())
   ipcMain.handle('mailpit:start', () => invoke('mailpit.start'))
   ipcMain.handle('mailpit:stop', () => invoke('mailpit.stop'))
   ipcMain.handle(
