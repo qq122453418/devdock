@@ -14,6 +14,7 @@ import PgPanel from './components/PgPanel.vue'
 import PgConfigPanel from './components/PgConfigPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import AiPanel from './components/AiPanel.vue'
+import AiAgentDrawer from './components/AiAgentDrawer.vue'
 const ApiPanel = defineAsyncComponent(() => import('./components/ApiPanel.vue'))
 import type {
   AiConfirmationDecision,
@@ -48,6 +49,7 @@ const update = ref<UpdateInfo | null>(null)
 const aboutOpen = ref(false)
 const settingsOpen = ref(false)
 const aiOpen = ref(false)
+const agentOpen = ref(false)
 const apiOpen = ref(false)
 const confirmation = ref<AiConfirmationRequest | null>(null)
 const mysqlOpen = ref(false)
@@ -559,6 +561,7 @@ onBeforeUnmount(() => {
         </button>
         <button :disabled="busyAll" @click="startAllServices">{{ busyAll ? '启动中…' : '启动全部' }}</button>
         <button @click="settingsOpen = true">设置</button>
+        <button :class="{ 'agent-on': agentOpen }" @click="agentOpen = !agentOpen">AI 助手</button>
         <button @click="aiOpen = true">AI 接入</button>
         <button @click="apiOpen = true">接口调试</button>
         <button @click="siteOpen = true">站点管理</button>
@@ -570,8 +573,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main>
-      <div v-if="state" class="path-hint">
+    <div class="workspace">
+      <main>
+        <div v-if="state" class="path-hint">
         <span>环境目录</span>
         <code>{{ state.homeDir }}</code>
       </div>
@@ -652,7 +656,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
-    </main>
+      </main>
+      <AiAgentDrawer v-if="agentOpen" @close="agentOpen = false" />
+    </div>
 
     <ServiceConfigPanel
       v-if="configOpen"
@@ -841,14 +847,27 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
 main {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 22px 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.top-actions button.agent-on {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  background: var(--panel-2);
 }
 
 .path-hint {

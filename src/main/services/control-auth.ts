@@ -25,6 +25,9 @@ const READ_SCOPES: CommandScope[] = [
   'api:read'
 ]
 
+/** 内置 AI 助手（P45）的固定身份 id：不写入 token 文件，档位固定 standard */
+export const BUILTIN_AGENT_ID = 'builtin-agent'
+
 const PRESET_SCOPES: Record<AiPreset, CommandScope[]> = {
   readonly: [...READ_SCOPES],
   standard: [
@@ -216,9 +219,14 @@ export function allScopes(): string[] {
   return [...PRESET_SCOPES.trusted]
 }
 
-/** 设置某个 token 的信任窗口；token 不存在时返回 null */
+/** 某个档位展开后的 scope 列表（内置 AI 助手复用 standard） */
+export function scopesForPreset(preset: AiPreset): string[] {
+  return [...PRESET_SCOPES[preset]]
+}
+
+/** 设置某个 token 的信任窗口；token 不存在（且不是内置助手）时返回 null */
 export function setTrustedMode(id: string, mode: AiTrustedMode): AiTrustedState | null {
-  if (!load().some((item) => item.id === id)) return null
+  if (id !== BUILTIN_AGENT_ID && !load().some((item) => item.id === id)) return null
   if (mode === 'off') trustedUntil.delete(id)
   else if (mode === 'session') trustedUntil.set(id, SESSION)
   else if (mode === '30m') trustedUntil.set(id, Date.now() + 30 * 60_000)

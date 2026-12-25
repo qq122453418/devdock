@@ -33,7 +33,7 @@ Windows 本地 PHP + MySQL + Nginx + Redis 集成环境管理工具。
 - 全局命令：把 `php` / `mysql` / `node` / `composer` 加入当前用户 PATH，切换默认版本自动跟随；Composer 可在设置里一键安装 / 升级 / 卸载，优先跟随终端 PATH 中的 PHP
 - 桌面：托盘、关闭到托盘、开机自启、深浅主题、单实例、残留服务接管
 - 更新提示：启动时检查 Gitee 最新版本，有新版本时在版本号旁显示提示，点击打开发布页
-- 命令行与 AI：本地控制服务、CLI、MCP 接入
+- 命令行与 AI：本地控制服务、CLI、MCP 接入、内置 AI 助手（应用内聊天操作）
 
 ## 命令行（CLI）
 
@@ -77,13 +77,22 @@ devdock commands --json
 - 只支持 stdio 的客户端用 `devdock mcp --token <token>` 转接（也可设 `DEVDOCK_TOKEN`）
 - 客户端支持 HTTP MCP 时不需要 CLI
 
+## 内置 AI 助手
+
+顶栏「AI 助手」打开右侧常驻抽屉（与主界面并排），直接用中文描述要做什么，助手会调用 DevDock 命令完成操作。
+
+- 模型自备：点抽屉右上角「设置」填 OpenAI 兼容端点与 API Key（内置 DeepSeek / 通义千问 / 智谱 / Ollama 预设，也可自定义 Base URL 与模型）；配置与密钥保存在本机 `config/ai-agent.json`，界面不回显密钥；未配置时只提示不联网
+- 工具集来自命令注册表的标准档（与「AI 接入」标准档 token 相同，不含 `db:write`、没有 shell / exec），每次调用写入 `logs/control.log`（`source: agent`）
+- 删除站点 / 任务、卸载 Mailpit 等危险操作会弹出授权框，可选「允许一次」「允许 30 分钟」「拒绝」，不能在对话里自助提权
+- 消息流里每个工具调用显示为可展开卡片（命令、脱敏参数、耗时、成功 / 失败）；运行中可随时「停止」，「清空」重开会话
+
 ## 数据目录
 
 默认 `%APPDATA%\DevDock`；便携版放在 exe 同级 `DevDock-Data`；可用环境变量 `DEVDOCK_HOME` 覆盖。
 
 ```
 runtime/<服务>/<版本>/   解压后的运行时
-config/                  设置、生成的配置、控制服务 token
+config/                  设置、生成的配置、控制服务 token、AI 助手模型端点（ai-agent.json）
 www/                     默认站点目录（新建站点未填项目目录时使用）
 data/mysql、data/redis、data/mongodb   数据库、Redis 与 MongoDB 数据
 data/tasks/              站点任务与全局任务的 pid 记录

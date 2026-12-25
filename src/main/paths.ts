@@ -56,6 +56,8 @@ export const settingsFile = join(configDir, 'settings.json')
 export const controlFile = join(configDir, 'control.json')
 /** GUI 发放的 AI 接入 token：只保存哈希与元数据 */
 export const controlTokensFile = join(configDir, 'control-tokens.json')
+/** 内置 AI 助手的模型端点与密钥（0600，读取不回显明文） */
+export const aiAgentConfigFile = join(configDir, 'ai-agent.json')
 
 const DEFAULT_INDEX_PHP = `<?php
 echo '<h1>DevDock 已就绪</h1>';

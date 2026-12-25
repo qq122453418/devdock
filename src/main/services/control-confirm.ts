@@ -70,6 +70,19 @@ export function resolveConfirmation(id: string, decision: AiConfirmationDecision
   return true
 }
 
+/** 拒绝某个 token 还在等待的确认（内置助手停止时用），返回处理条数 */
+export function cancelConfirmationsFor(tokenId: string): number {
+  let count = 0
+  for (const [id, entry] of [...pending.entries()]) {
+    if (entry.request.tokenId !== tokenId) continue
+    pending.delete(id)
+    clearTimeout(entry.timer)
+    entry.resolve('denied')
+    count++
+  }
+  return count
+}
+
 /** 应用退出时清空等待中的请求，避免命令一直挂着 */
 export function cancelPendingConfirmations(): void {
   for (const entry of pending.values()) {

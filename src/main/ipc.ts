@@ -39,6 +39,15 @@ import {
   trustedState
 } from './services/control-auth'
 import { resolveConfirmation, setConfirmationNotifier } from './services/control-confirm'
+import {
+  agentConfigState,
+  agentState,
+  cancelAgent,
+  clearAgent,
+  saveAgentConfig,
+  sendAgentMessage,
+  setAgentNotifier
+} from './services/ai-agent'
 import { controlServerInfo, restartControlServer } from './services/control-server'
 import { openSite, openSiteRoot, pickSiteRoot } from './services/site-manager'
 import {
@@ -75,6 +84,8 @@ import {
   selectMongo
 } from './services/mongo-admin'
 import type {
+  AgentEvent,
+  AiAgentConfigPatch,
   AiConfirmationDecision,
   AiConfirmationRequest,
   AiPreset,
@@ -342,6 +353,17 @@ export function registerIpc(): void {
     if (primary && needAttention) notifyConfirmation(request, primary)
   })
 
+  setAgentNotifier((event: AgentEvent) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue
+      try {
+        win.webContents.send('ai-agent:event', event)
+      } catch {
+        // 单个窗口异常不影响对话循环
+      }
+    }
+  })
+
   onJobProgress((job) => {
     const kind = job.meta?.kind
     const version = job.meta?.version
@@ -411,6 +433,42 @@ export function registerIpc(): void {
       throw new Error('参数错误')
     }
     resolveConfirmation(id, decision as AiConfirmationDecision)
+  })
+
+  ipcMain.handle('ai-agent:state', () => agentState())
+
+  ipcMain.handle('ai-agent:send', (_event, text: unknown) => {
+    if (typeof text !== 'string') throw new Error('参数错误')
+    return sendAgentMessage(text)
+  })
+
+  ipcMain.handle('ai-agent:cancel', () => cancelAgent())
+
+  ipcMain.handle('ai-agent:clear', () => clearAgent())
+
+  ipcMain.handle('ai-agent:get-config', () => agentConfigState())
+
+  ipcMain.handle('ai-agent:set-config', (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('参数错误')
+    const value = input as Record<string, unknown>
+    const patch: AiAgentConfigPatch = {}
+    if (value.baseUrl !== undefined) {
+      if (typeof value.baseUrl !== 'string') throw new Error('参数错误')
+      patch.baseUrl = value.baseUrl
+    }
+    if (value.model !== undefined) {
+      if (typeof value.model !== 'string') throw new Error('参数错误')
+      patch.model = value.model
+    }
+    if (value.apiKey !== undefined) {
+      if (typeof value.apiKey !== 'string') throw new Error('参数错误')
+      patch.apiKey = value.apiKey
+    }
+    if (value.clearApiKey !== undefined) {
+      if (typeof value.clearApiKey !== 'boolean') throw new Error('参数错误')
+      patch.clearApiKey = value.clearApiKey
+    }
+    return saveAgentConfig(patch)
   })
 
   ipcMain.handle('app:get-state', async () => {

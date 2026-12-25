@@ -1,7 +1,7 @@
 import type { CommandErrorCode } from '../../shared/control'
 
 export type CommandRisk = 'read' | 'write' | 'destructive' | 'system'
-export type CommandSource = 'ipc' | 'cli' | 'mcp'
+export type CommandSource = 'ipc' | 'cli' | 'mcp' | 'agent'
 
 export type CommandScope =
   | 'system:read'

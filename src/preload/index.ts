@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  AgentEvent,
+  AgentSendResult,
+  AgentState,
+  AiAgentConfigPatch,
+  AiAgentConfigState,
   AiConfirmationDecision,
   AiConfirmationRequest,
   AiState,
@@ -288,6 +293,18 @@ const api: DevDockApi = {
   },
   aiRespondConfirmation: (id: string, decision: AiConfirmationDecision) =>
     ipcRenderer.invoke('ai:respond-confirmation', id, decision),
+  aiAgentState: (): Promise<AgentState> => ipcRenderer.invoke('ai-agent:state'),
+  aiAgentSend: (text: string): Promise<AgentSendResult> => ipcRenderer.invoke('ai-agent:send', text),
+  aiAgentCancel: (): Promise<boolean> => ipcRenderer.invoke('ai-agent:cancel'),
+  aiAgentClear: (): Promise<AgentState> => ipcRenderer.invoke('ai-agent:clear'),
+  aiAgentGetConfig: (): Promise<AiAgentConfigState> => ipcRenderer.invoke('ai-agent:get-config'),
+  aiAgentSetConfig: (patch: AiAgentConfigPatch): Promise<AiAgentConfigState> =>
+    ipcRenderer.invoke('ai-agent:set-config', patch),
+  onAiAgentEvent: (cb: (event: AgentEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: AgentEvent): void => cb(event)
+    ipcRenderer.on('ai-agent:event', handler)
+    return () => ipcRenderer.removeListener('ai-agent:event', handler)
+  },
   config: () => ipcRenderer.invoke('app:config'),
   configDefaults: () => ipcRenderer.invoke('config:defaults'),
   saveConfig: (config: AppConfig) => ipcRenderer.invoke('app:save-config', config)

@@ -635,6 +635,58 @@ export interface AiConfirmationRequest {
 
 export type AiConfirmationDecision = 'once' | 'trusted30' | 'deny'
 
+/** 内置 AI 助手（P45）：模型端点配置，读取时不含 apiKey 明文 */
+export interface AiAgentConfigState {
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+}
+
+export interface AiAgentConfigPatch {
+  baseUrl?: string
+  model?: string
+  /** 留空表示不修改 */
+  apiKey?: string
+  clearApiKey?: boolean
+}
+
+export interface AgentToolView {
+  id: string
+  /** 命令名（如 service.start）；未知工具保留模型给的名称 */
+  command: string
+  /** 已脱敏的参数 */
+  args: unknown
+  status: 'running' | 'ok' | 'error'
+  message: string
+  durationMs?: number
+}
+
+export interface AgentChatItem {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  tools: AgentToolView[]
+  error?: string
+  pending?: boolean
+}
+
+export interface AgentState {
+  items: AgentChatItem[]
+  busy: boolean
+}
+
+export interface AgentSendResult {
+  runId: string
+  items: AgentChatItem[]
+}
+
+export type AgentEvent =
+  | { type: 'delta'; runId: string; itemId: string; text: string }
+  | { type: 'tool-start'; runId: string; itemId: string; tool: AgentToolView }
+  | { type: 'tool-end'; runId: string; itemId: string; tool: AgentToolView }
+  | { type: 'done'; runId: string; item: AgentChatItem }
+  | { type: 'error'; runId: string; item: AgentChatItem }
+
 export interface StartAllResult {
   state: AppState
   /** 启动失败的服务及原因；全部成功时为空数组 */
@@ -1290,6 +1342,13 @@ export interface DevDockApi {
   aiSetTrusted(id: string, mode: AiTrustedMode): Promise<AiState>
   onAiConfirmation(cb: (request: AiConfirmationRequest) => void): () => void
   aiRespondConfirmation(id: string, decision: AiConfirmationDecision): Promise<void>
+  aiAgentState(): Promise<AgentState>
+  aiAgentSend(text: string): Promise<AgentSendResult>
+  aiAgentCancel(): Promise<boolean>
+  aiAgentClear(): Promise<AgentState>
+  aiAgentGetConfig(): Promise<AiAgentConfigState>
+  aiAgentSetConfig(patch: AiAgentConfigPatch): Promise<AiAgentConfigState>
+  onAiAgentEvent(cb: (event: AgentEvent) => void): () => void
   config(): Promise<AppConfig>
   /** 内置默认值，供各参数面板「恢复默认值」使用 */
   configDefaults(): Promise<AppConfig>
