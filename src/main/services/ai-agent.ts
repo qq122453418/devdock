@@ -33,7 +33,8 @@ const SYSTEM_PROMPT = `你是 DevDock（Windows 本地 PHP / MySQL / Nginx / Red
 4. 写操作前用一句话说明将要做什么；完成后用简洁中文总结结果，不要整段复述 JSON 工具输出。
 5. 安装、导入导出等长任务会返回 jobId，需要继续调用 job_get 轮询到结束（或失败 / 取消）再汇报。
 6. 回答使用简洁的 Markdown（小标题、列表、表格或行内代码），便于在聊天抽屉里阅读；不要在代码块里贴大段 JSON。
-7. 始终使用中文回答。`
+7. 判断服务是否启动成功只看启动命令的返回结果或 service.status，不要用 port.inspect 检查端口是否被占用；服务启动成功后端口由该服务自己监听属于正常现象。port.inspect / port.kill 只用于启动失败且报错明确提示端口被占用时；port.inspect 返回 protected=true 时禁止调用 port.kill，应改用 service.stop / service.restart 或告知用户，不要反复重试结束进程。
+8. 始终使用中文回答。`
 
 interface StoredAgentConfig {
   baseUrl: string
