@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { renderChatMarkdown } from '../utils/markdown'
 import type {
   AgentChatItem,
   AgentEvent,
@@ -368,7 +369,12 @@ onBeforeUnmount(() => {
               </summary>
               <pre>{{ stringifyArgs(tool.args) }}</pre>
             </details>
-            <div v-if="item.text" class="text">{{ item.text }}</div>
+            <div
+              v-if="item.role === 'assistant' && item.text"
+              class="text md"
+              v-html="renderChatMarkdown(item.text)"
+            />
+            <div v-else-if="item.role === 'user' && item.text" class="text">{{ item.text }}</div>
             <div v-else-if="item.role === 'assistant' && item.pending" class="thinking">
               思考中…
             </div>
@@ -567,6 +573,124 @@ button.tiny.active {
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
+}
+
+.text.md {
+  white-space: normal;
+}
+
+.text.md :deep(p),
+.text.md :deep(ul),
+.text.md :deep(ol),
+.text.md :deep(blockquote),
+.text.md :deep(pre),
+.text.md :deep(table) {
+  margin: 0 0 6px;
+}
+
+.text.md :deep(:last-child) {
+  margin-bottom: 0;
+}
+
+.text.md :deep(h1),
+.text.md :deep(h2),
+.text.md :deep(h3),
+.text.md :deep(h4),
+.text.md :deep(h5),
+.text.md :deep(h6) {
+  margin: 10px 0 5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.text.md :deep(h1) {
+  font-size: 15px;
+}
+
+.text.md :deep(h2) {
+  font-size: 14px;
+}
+
+.text.md :deep(h3) {
+  font-size: 13.5px;
+}
+
+.text.md :deep(h4),
+.text.md :deep(h5),
+.text.md :deep(h6) {
+  font-size: 13px;
+}
+
+.text.md :deep(ul),
+.text.md :deep(ol) {
+  padding-left: 18px;
+}
+
+.text.md :deep(li) {
+  margin: 2px 0;
+}
+
+.text.md :deep(code) {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--code-text);
+}
+
+.text.md :deep(pre) {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--code-bg);
+  overflow-x: auto;
+}
+
+.text.md :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.text.md :deep(blockquote) {
+  padding: 2px 0 2px 9px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.text.md :deep(a) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.text.md :deep(hr) {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.text.md :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.text.md :deep(th),
+.text.md :deep(td) {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.text.md :deep(th) {
+  background: var(--code-bg);
+  font-weight: 600;
 }
 
 .thinking {

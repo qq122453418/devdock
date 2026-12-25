@@ -32,7 +32,8 @@ const SYSTEM_PROMPT = `你是 DevDock（Windows 本地 PHP / MySQL / Nginx / Red
 3. 删除版本 / 站点 / 任务 / 数据库等危险操作会弹出 DevDock 窗口由用户确认；用户拒绝或超时时如实告知并停止，不要重试绕过。
 4. 写操作前用一句话说明将要做什么；完成后用简洁中文总结结果，不要整段复述 JSON 工具输出。
 5. 安装、导入导出等长任务会返回 jobId，需要继续调用 job_get 轮询到结束（或失败 / 取消）再汇报。
-6. 始终使用中文回答。`
+6. 回答使用简洁的 Markdown（小标题、列表、表格或行内代码），便于在聊天抽屉里阅读；不要在代码块里贴大段 JSON。
+7. 始终使用中文回答。`
 
 interface StoredAgentConfig {
   baseUrl: string
