@@ -135,7 +135,8 @@ const releases = await giteeGet(`/repos/${GITEE_REPO}/releases?page=1&per_page=1
 const candidates = releases
   .filter((rel) => !rel.prerelease)
   .filter((rel) => compareVersion(rel.tag_name, MIN_VERSION) >= 0)
-  .sort((a, b) => compareVersion(b.tag_name, a.tag_name))
+  // 版本号升序创建，让同批里最新版本最后创建；GitHub 以最后创建的非预发布 Release 为 Latest
+  .sort((a, b) => compareVersion(a.tag_name, b.tag_name))
 
 let count = 0
 for (const rel of candidates) {
